@@ -5,7 +5,14 @@ from collections import Counter
 
 from stardew_sim import data
 from stardew_sim.game import Game, GameResult, ITEM_PRICES
-from stardew_sim.models import Action, EventCard, Profession, Season, Villager
+from stardew_sim.models import (
+    Action,
+    EventCard,
+    PlantedTree,
+    Profession,
+    Season,
+    Villager,
+)
 
 
 def make_game(players=("Ann", "Bob"), seed=7):
@@ -291,6 +298,79 @@ class TestTownAndAnimals(unittest.TestCase):
         game.perform(player, Action("tend"))
         self.assertEqual(game.inventory["Egg"], 1)
 
+    def test_multi_product_animals(self):
+        game = self.game
+        game.gold = 1000
+        game.perform(self.player, Action("buy_animal", "Duck"))
+        game.perform(self.player, Action("buy_animal", "Rabbit"))
+        game.perform(self.player, Action("tend"))
+        for product in ("Duck Egg", "Duck Feather", "Wool", "Rabbit's Foot"):
+            self.assertEqual(game.inventory[product], 1, product)
+
+    def test_tapping_once_per_resin_per_week(self):
+        game = self.game
+        game.perform(self.player, Action("tap", "Maple Syrup"))
+        self.assertEqual(game.inventory["Maple Syrup"], 1)
+        game.perform(self.player, Action("tap", "Maple Syrup"))
+        self.assertEqual(game.inventory["Maple Syrup"], 1)  # tappers empty
+        game.perform(self.player, Action("tap", "Oak Resin"))
+        self.assertEqual(game.inventory["Oak Resin"], 1)
+        game.end_round()
+        game.start_round()
+        force_event(game, "none")
+        game.perform(self.player, Action("tap", "Maple Syrup"))
+        self.assertEqual(game.inventory["Maple Syrup"], 2)  # refilled weekly
+
+    def test_sapling_matures_and_fruits_in_season(self):
+        game = self.game  # it is Spring
+        game.gold = 300
+        game.perform(self.player, Action("buy_sapling", "Cherry"))
+        self.assertEqual(len(game.trees), 1)
+        for _ in range(PlantedTree.MATURE_ROUNDS):
+            self.assertEqual(game.ripe_trees(), [])
+            game.end_round()
+            game.start_round()
+            force_event(game, "none")
+        self.assertTrue(game.trees[0].mature)
+        self.assertEqual(len(game.ripe_trees()), 1)  # Cherry fruits in Spring
+        game.perform(self.player, Action("tend"))
+        self.assertEqual(game.inventory["Cherry"], 1)
+
+    def test_out_of_season_trees_bear_no_fruit(self):
+        game = self.game  # Spring: an Apple tree fruits in Fall
+        game.trees = [PlantedTree(data.TREES["Apple"], growth=PlantedTree.MATURE_ROUNDS)]
+        self.assertEqual(game.ripe_trees(), [])
+        message = game.perform(self.player, Action("tend"))
+        self.assertIn("no animals or ripe fruit trees", message)
+
+    def test_orchard_capacity(self):
+        game = self.game
+        game.gold = 10000
+        for _ in range(data.ORCHARD_LIMIT + 2):
+            game.perform(self.player, Action("buy_sapling", "Cherry"))
+        self.assertEqual(len(game.trees), data.ORCHARD_LIMIT)
+
+    def test_traveling_cart_sells_any_seasons_forage(self):
+        game = self.game  # it is Spring
+        force_event(game, "cart")
+        game.gold = 1000
+        offered = {a.target for a in game.available_actions(self.player) if a.kind == "cart_buy"}
+        self.assertIn("Winter Root", offered)  # out-of-season goods available
+        gold_before = game.gold
+        game.perform(self.player, Action("cart_buy", "Winter Root"))
+        self.assertEqual(game.inventory["Winter Root"], 1)
+        self.assertEqual(
+            game.gold, gold_before - ITEM_PRICES["Winter Root"] * data.CART_MARKUP
+        )
+
+    def test_cart_closed_on_other_weeks(self):
+        game = self.game
+        force_event(game, "none")
+        game.gold = 1000
+        message = game.perform(self.player, Action("cart_buy", "Winter Root"))
+        self.assertIn("isn't in the valley", message)
+        self.assertEqual(game.inventory["Winter Root"], 0)
+
     def test_crafting_converts_ingredients(self):
         game = self.game
         game.inventory["Milk"] = 2
@@ -390,6 +470,8 @@ class TestBundlesAndEndings(unittest.TestCase):
                     villager.hearts = Villager.MAX_HEARTS
             elif goal.metric == "animals_owned":
                 game.animals = [data.ANIMALS["Chicken"]] * goal.target
+            elif goal.metric == "trees_owned":
+                game.trees = [PlantedTree(data.TREES["Apple"])] * goal.target
             else:
                 game.stats[goal.metric] = goal.target
         game.perform(self.player, Action("pass"))

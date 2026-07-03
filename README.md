@@ -51,20 +51,30 @@ first, or if winter ends with work unfinished.
 
 | Where | Action |
 |---|---|
-| Farm | Plant seeds, water everything, harvest ready crops, tend animals, craft |
-| Pierre's General Store | Buy seeds for in-season crops |
+| Farm | Plant seeds, water everything, harvest ready crops, tend the farm, craft and cook |
+| Pierre's General Store | Buy seeds for in-season crops, and fruit tree saplings |
 | Marnie's Ranch | Buy a Chicken, Duck, Cow, Goat, Sheep, Rabbit, or Pig |
 | The waters | Fish the river, lake, ocean, or night waters — roll against the fish's difficulty |
 | The Mines | Mine (descend a level and take loot unlocked at that depth) or hunt monsters for their drops |
-| Cindersap Forest | Forage two wild seasonal items (the Forager takes three) |
+| Cindersap Forest | Forage two wild seasonal items (the Forager takes three), or tap the trees for Maple Syrup and Oak Resin |
 | Pelican Town | Spend time with a villager (+1 heart) |
 | anywhere | *Free:* donate items (or gold, for the Vault) to bundles, or sell for gold |
 
-**Crafting**: the farm's furnace and artisan machines turn what you have
-into what the Center wants — ores smelt into bars for the Blacksmith's
-Bundle, and Milk, Goat Milk, Wool, Eggs, and Truffles become Cheese, Goat
-Cheese, Cloth, Mayonnaise, and Truffle Oil for the Artisan Bundle. One
-action converts everything of one kind you're holding, always at a profit.
+**Crafting and cooking**: the farm's furnace, machines, and kitchen turn
+what you have into what the Center wants — ores smelt into bars for the
+Blacksmith's Bundle; Milk, Goat Milk, Wool, Eggs, and Truffles become
+Cheese, Goat Cheese, Cloth, Mayonnaise, and Truffle Oil; a Grape becomes
+Wine, a Carp becomes a Maki Roll, an Egg becomes a Fried Egg. One action
+converts everything of one kind you're holding, always at a profit.
+
+**The orchard**: saplings from Pierre's mature in three weeks and then bear
+fruit — Cherries and Apricots in spring, Oranges and Peaches in summer,
+Apples and Pomegranates in fall — collected while tending the farm. Ducks
+shed Duck Feathers, and Rabbits give Wool and the occasional Rabbit's Foot.
+
+**The Traveling Cart**: when its event card turns up, it sells seeds at
+half price and wild goods from *every* season at double price — the only
+way to buy an out-of-season forageable you missed.
 
 Everything is seasonal: crops wilt when their season ends (Corn and Wheat
 span two seasons), each fish has its own calendar, and every season has its
@@ -80,10 +90,12 @@ Bundle cards are dealt from the Center's six rooms:
 - **Fish Tank** — River, Lake, Ocean, and Night Fishing bundles
 - **Boiler Room** — Blacksmith's (smelted bars), Geologist's (minerals),
   and Adventurer's (monster loot) bundles
-- **Bulletin Board** — Field Research (a Purple Mushroom from the deep
-  mines, a Nautilus Shell from the winter shore, a Chub, a Frozen Geode)
-  and Fodder (a wagonload of Wheat and Corn) bundles
+- **Bulletin Board** — Chef's (cooking and fine ingredients), Dye (colorful
+  finds from every corner of the valley), Field Research, Fodder, and
+  Enchanter's (Oak Resin, Wine, a Rabbit's Foot, a Pomegranate) bundles
 - **Vault** — three escalating donations of pure gold
+
+All 22 bundles of the Community Center are in the deck.
 
 ### The Mines
 
@@ -105,11 +117,11 @@ Each farmer has a profession with a unique edge:
 ### Difficulty scaling
 
 Bigger teams take more total actions, so they are dealt more bundle cards
-(a full table gets 16 of the 19 — nearly the whole Community Center) and
-chase more, and larger, Grandpa goals; a lone farmer takes four actions per
-turn and a smaller hand. Measured with the built-in bot (500 games per
-configuration), win rates land near **44–53% across every player count** —
-losing is supposed to be common in the valley.
+(a full table gets 15 of the 22) and chase more, and larger, Grandpa goals;
+a lone farmer takes four actions per turn and a smaller hand. Measured with
+the built-in bot (500 games per configuration), win rates land near
+**42–47% across every player count** — losing is supposed to be common in
+the valley.
 
 ## Project layout
 
@@ -134,10 +146,10 @@ the loop shown in `game.py`'s docstring.
 Item names, seasons, bundle contents, and the shape of the year follow
 Stardew Valley; prices and growth times are adapted to the simulator's
 weekly rounds and small co-op economy. Deliberate simplifications: crafting
-is one-input/one-output with no machine timers, there is no cooking, quality
-tiers, or crop regrowth, and the Bulletin Board's cooked-goods bundles
-(Chef's, Dye, Enchanter's) are omitted. Adding content is a one-line change
-in `data.py`.
+and cooking are one-input/one-output with no machine timers (a Maki Roll
+needs one Carp; Wine needs one Grape), tapping needs no placed tappers, and
+there are no quality tiers or crop regrowth. Adding content is a one-line
+change in `data.py`.
 
 ## Tuning the balance
 

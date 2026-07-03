@@ -16,6 +16,7 @@ from .models import (
     Goal,
     Location,
     PlantedCrop,
+    PlantedTree,
     Player,
     Profession,
     Season,
@@ -28,9 +29,11 @@ ITEM_PRICES: dict[str, int] = {
     **{name: fish.sell_price for name, fish in data.FISH.items()},
     **{name: loot.sell_price for name, loot in data.MINE_LOOT.items()},
     **{name: loot.sell_price for name, loot in data.MONSTER_LOOT.items()},
-    **{animal.product: animal.product_price for animal in data.ANIMALS.values()},
+    **data.ANIMAL_PRODUCT_PRICES,
     **{f.name: f.sell_price for forage in data.FORAGE.values() for f in forage},
     **{output: price for output, (_, price) in data.RECIPES.items()},
+    **{tree.fruit: tree.fruit_price for tree in data.TREES.values()},
+    **data.TAPS,
 }
 
 
@@ -74,6 +77,8 @@ class Game:
         self.seeds: Counter[str] = Counter()
         self.plots: list[PlantedCrop] = []
         self.animals: list[AnimalType] = []
+        self.trees: list[PlantedTree] = []
+        self.taps_used: set[str] = set()
         self.villagers = [Villager(name) for name in data.VILLAGER_NAMES]
         # Like the board game, each playthrough deals a subset of bundle cards.
         all_bundles = data.make_bundles()
@@ -133,7 +138,12 @@ class Game:
             return sum(v.hearts for v in self.villagers)
         if metric == "animals_owned":
             return len(self.animals)
+        if metric == "trees_owned":
+            return len(self.trees)
         return self.stats[metric]
+
+    def ripe_trees(self) -> list[PlantedTree]:
+        return [t for t in self.trees if t.mature and t.tree.season is self.season]
 
     def crops_in_season(self) -> list:
         return [c for c in data.CROPS.values() if self.season in c.seasons]
@@ -153,7 +163,8 @@ class Game:
 
     def seed_price(self, crop_name: str) -> int:
         price = data.CROPS[crop_name].seed_cost
-        return max(1, price // 2) if self._event_is("seed_sale") else price
+        on_sale = self._event_is("seed_sale") or self._event_is("cart")
+        return max(1, price // 2) if on_sale else price
 
     def sell_price(self, item: str) -> int:
         price = ITEM_PRICES[item]
@@ -166,6 +177,7 @@ class Game:
             raise RuntimeError("game is over")
         self.round_in_season += 1
         self.animals_tended = False
+        self.taps_used = set()
         deck = [e for e in data.EVENT_DECK if not e.seasons or self.season in e.seasons]
         self.event = self.rng.choice(deck)
         message = f"Event: {self.event.name} — {self.event.description}"
@@ -192,6 +204,9 @@ class Game:
             if plant.watered and not plant.ready:
                 plant.growth += 1
             plant.watered = False
+        for tree in self.trees:
+            if not tree.mature:
+                tree.growth += 1
         steps = 1
         if len(self.players) >= data.FAST_JOJA_PLAYERS and self.round_number % 2 == 0:
             steps = 2  # a bustling farm draws Joja's attention
@@ -249,8 +264,10 @@ class Game:
             actions.append(Action("water", label="Water the crops"))
         if any(p.ready for p in self.plots):
             actions.append(Action("harvest", label="Harvest ready crops"))
-        if self.animals and not self.animals_tended:
-            actions.append(Action("tend", label="Tend the animals (collect products)"))
+        if (self.animals or self.ripe_trees()) and not self.animals_tended:
+            actions.append(
+                Action("tend", label="Tend the farm (collect animal products and ripe fruit)")
+            )
         for output, (ingredient, _) in data.RECIPES.items():
             if self.inventory[ingredient] > 0:
                 actions.append(
@@ -271,6 +288,21 @@ class Game:
                         label=f"Buy {crop.name} seeds ({self.seed_price(crop.name)}g each)",
                     )
                 )
+
+        # Pierre's saplings
+        if len(self.trees) < data.ORCHARD_LIMIT:
+            for tree in data.TREES.values():
+                if self.gold >= tree.cost:
+                    actions.append(
+                        Action(
+                            "buy_sapling",
+                            tree.name,
+                            label=(
+                                f"Buy a {tree.name} Sapling ({tree.cost}g, "
+                                f"fruits in {tree.season.value})"
+                            ),
+                        )
+                    )
 
         # Marnie's Ranch
         for animal in data.ANIMALS.values():
@@ -320,6 +352,24 @@ class Game:
 
         # Forest
         actions.append(Action("forage", label="Forage in the forest"))
+        for resin in data.TAPS:
+            if resin not in self.taps_used:
+                actions.append(
+                    Action("tap", resin, label=f"Tap the trees for {resin} (once a week)")
+                )
+
+        # The Traveling Cart, when it visits, sells any season's wild goods.
+        if self._event_is("cart"):
+            for forage in (f for group in data.FORAGE.values() for f in group):
+                price = forage.sell_price * data.CART_MARKUP
+                if self.gold >= price:
+                    actions.append(
+                        Action(
+                            "cart_buy",
+                            forage.name,
+                            label=f"Buy {forage.name} from the Traveling Cart ({price}g)",
+                        )
+                    )
 
         # Town
         for villager in self.villagers:
@@ -435,15 +485,59 @@ class Game:
 
     def _do_tend(self, player: Player, action: Action) -> str:
         player.location = Location.FARM
-        if not self.animals:
-            return "has no animals to tend."
+        ripe = self.ripe_trees()
+        if not self.animals and not ripe:
+            return "has no animals or ripe fruit trees to tend."
         if self.animals_tended:
-            return "already tended the animals this week."
+            return "already tended the farm this week."
         self.animals_tended = True
-        products = Counter(animal.product for animal in self.animals)
+        products: Counter[str] = Counter()
+        for animal in self.animals:
+            products.update(animal.products)
+        products.update(tree.tree.fruit for tree in ripe)
         self.inventory.update(products)
         listing = ", ".join(f"{n}x {name}" for name, n in sorted(products.items()))
-        return f"tended the animals and collected {listing}."
+        return f"tended the farm and collected {listing}."
+
+    def _do_tap(self, player: Player, action: Action) -> str:
+        resin = action.target
+        player.location = Location.FOREST
+        if resin not in data.TAPS:
+            return f"can't tap the trees for {resin}."
+        if resin in self.taps_used:
+            return f"the {resin} tappers are empty until next week."
+        self.taps_used.add(resin)
+        self.inventory[resin] += 1
+        return f"tapped the trees and collected {resin}."
+
+    def _do_cart_buy(self, player: Player, action: Action) -> str:
+        item = action.target
+        if not self._event_is("cart"):
+            return "the Traveling Cart isn't in the valley this week."
+        if item not in ITEM_PRICES or not any(
+            f.name == item for group in data.FORAGE.values() for f in group
+        ):
+            return f"the cart doesn't stock {item}."
+        price = ITEM_PRICES[item] * data.CART_MARKUP
+        if self.gold < price:
+            return f"can't afford {item} from the cart ({price}g)."
+        self.gold -= price
+        self.inventory[item] += 1
+        return f"bought {item} from the Traveling Cart for {price}g."
+
+    def _do_buy_sapling(self, player: Player, action: Action) -> str:
+        player.location = Location.GENERAL_STORE
+        tree = data.TREES[action.target]
+        if len(self.trees) >= data.ORCHARD_LIMIT:
+            return "the orchard has no room for another tree."
+        if self.gold < tree.cost:
+            return f"can't afford a {tree.name} Sapling ({tree.cost}g)."
+        self.gold -= tree.cost
+        self.trees.append(PlantedTree(tree))
+        return (
+            f"planted a {tree.name} Sapling — it will bear fruit each "
+            f"{tree.season.value} once grown."
+        )
 
     def _do_craft(self, player: Player, action: Action) -> str:
         output = action.target
@@ -482,7 +576,7 @@ class Game:
             return f"can't afford a {animal.name} ({animal.cost}g)."
         self.gold -= animal.cost
         self.animals.append(animal)
-        return f"bought a {animal.name}! It will produce {animal.product}."
+        return f"bought a {animal.name}! It will produce {' and '.join(animal.products)}."
 
     def _do_fish(self, player: Player, action: Action) -> str:
         fish_name = action.target

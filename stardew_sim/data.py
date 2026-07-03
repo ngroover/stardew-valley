@@ -17,6 +17,7 @@ from .models import (
     Goal,
     MineLootType,
     Season,
+    TreeType,
 )
 
 SPRING, SUMMER, FALL, WINTER = Season
@@ -37,6 +38,8 @@ CROPS: dict[str, CropType] = {
         CropType("Hot Pepper", (SUMMER,), 40, 1, 45),
         CropType("Tomato", (SUMMER,), 50, 2, 90),
         CropType("Radish", (SUMMER,), 40, 2, 90),
+        CropType("Poppy", (SUMMER,), 100, 2, 140),
+        CropType("Sunflower", (SUMMER, FALL), 60, 2, 80),
         CropType("Corn", (SUMMER, FALL), 75, 2, 125),
         CropType("Blueberry", (SUMMER,), 80, 2, 150),
         CropType("Red Cabbage", (SUMMER,), 100, 2, 260),
@@ -96,6 +99,7 @@ MINE_LOOT: dict[str, MineLootType] = {
         MineLootType("Frozen Geode", 5, 100),
         MineLootType("Frozen Tear", 5, 75),
         MineLootType("Jade", 5, 200),
+        MineLootType("Red Mushroom", 6, 75),
         MineLootType("Aquamarine", 6, 180),
         MineLootType("Gold Ore", 7, 60),
         MineLootType("Fire Quartz", 8, 100),
@@ -129,6 +133,8 @@ FORAGE: dict[Season, tuple[ForageType, ...]] = {
         ForageType("Grape", SUMMER, 80),
         ForageType("Spice Berry", SUMMER, 80),
         ForageType("Sweet Pea", SUMMER, 50),
+        ForageType("Fiddlehead Fern", SUMMER, 90),
+        ForageType("Sea Urchin", SUMMER, 160),
     ),
     FALL: (
         ForageType("Common Mushroom", FALL, 40),
@@ -148,15 +154,47 @@ FORAGE: dict[Season, tuple[ForageType, ...]] = {
 ANIMALS: dict[str, AnimalType] = {
     animal.name: animal
     for animal in [
-        AnimalType("Chicken", cost=200, product="Egg", product_price=50),
-        AnimalType("Duck", cost=300, product="Duck Egg", product_price=80),
-        AnimalType("Cow", cost=400, product="Milk", product_price=100),
-        AnimalType("Sheep", cost=400, product="Wool", product_price=120),
-        AnimalType("Goat", cost=500, product="Goat Milk", product_price=150),
-        AnimalType("Rabbit", cost=600, product="Rabbit's Foot", product_price=250),
-        AnimalType("Pig", cost=800, product="Truffle", product_price=300),
+        AnimalType("Chicken", cost=200, products=("Egg",)),
+        AnimalType("Duck", cost=400, products=("Duck Egg", "Duck Feather")),
+        AnimalType("Cow", cost=400, products=("Milk",)),
+        AnimalType("Sheep", cost=400, products=("Wool",)),
+        AnimalType("Goat", cost=500, products=("Goat Milk",)),
+        AnimalType("Rabbit", cost=600, products=("Wool", "Rabbit's Foot")),
+        AnimalType("Pig", cost=800, products=("Truffle",)),
     ]
 }
+
+ANIMAL_PRODUCT_PRICES: dict[str, int] = {
+    "Egg": 50,
+    "Duck Egg": 80,
+    "Duck Feather": 120,
+    "Milk": 100,
+    "Wool": 120,
+    "Goat Milk": 150,
+    "Rabbit's Foot": 250,
+    "Truffle": 300,
+}
+
+# Fruit trees: saplings from Pierre's mature in 3 weeks, then bear one fruit
+# per week (collected while tending) during their season.
+TREES: dict[str, TreeType] = {
+    tree.name: tree
+    for tree in [
+        TreeType("Cherry", cost=250, fruit="Cherry", season=SPRING, fruit_price=80),
+        TreeType("Apricot", cost=200, fruit="Apricot", season=SPRING, fruit_price=60),
+        TreeType("Orange", cost=250, fruit="Orange", season=SUMMER, fruit_price=100),
+        TreeType("Peach", cost=300, fruit="Peach", season=SUMMER, fruit_price=140),
+        TreeType("Apple", cost=250, fruit="Apple", season=FALL, fruit_price=100),
+        TreeType("Pomegranate", cost=300, fruit="Pomegranate", season=FALL, fruit_price=140),
+    ]
+}
+
+ORCHARD_LIMIT = 6
+
+# Tapping forest trees: once per resin per week, a guaranteed yield.
+TAPS: dict[str, int] = {"Maple Syrup": 200, "Oak Resin": 150}
+
+CART_MARKUP = 2  # the Traveling Cart sells forage at this multiple of its price
 
 VILLAGER_NAMES = (
     "Abigail", "Alex", "Elliott", "Emily", "Haley", "Harvey",
@@ -179,6 +217,9 @@ RECIPES: dict[str, tuple[str, int]] = {
     "Goat Cheese": ("Goat Milk", 250),
     "Cloth": ("Wool", 220),
     "Truffle Oil": ("Truffle", 450),
+    "Fried Egg": ("Egg", 60),
+    "Maki Roll": ("Carp", 220),
+    "Wine": ("Grape", 240),
 }
 
 # The Vault asks for gold, not items.
@@ -221,10 +262,16 @@ def make_bundles() -> list[Bundle]:
          ("Quartz", "Earth Crystal", "Frozen Tear", "Fire Quartz")),
         ("Boiler Room", "Adventurer's Bundle",
          ("Slime", "Bat Wing", "Solar Essence", "Void Essence")),
+        ("Bulletin Board", "Chef's Bundle",
+         ("Maple Syrup", "Fiddlehead Fern", "Truffle", "Poppy", "Maki Roll", "Fried Egg")),
+        ("Bulletin Board", "Dye Bundle",
+         ("Red Mushroom", "Sea Urchin", "Sunflower", "Duck Feather", "Aquamarine", "Red Cabbage")),
         ("Bulletin Board", "Field Research Bundle",
          ("Purple Mushroom", "Nautilus Shell", "Chub", "Frozen Geode")),
         ("Bulletin Board", "Fodder Bundle",
          ("Wheat", "Wheat", "Wheat", "Wheat", "Corn", "Corn")),
+        ("Bulletin Board", "Enchanter's Bundle",
+         ("Oak Resin", "Wine", "Rabbit's Foot", "Pomegranate")),
         ("Vault", "Vault Bundle", tuple(VAULT_ITEMS)),
     ]
     return [Bundle(name, room, items) for room, name, items in contents]
@@ -242,6 +289,7 @@ GOAL_POOL: tuple[Goal, ...] = (
     Goal("forages_found", 8, "Forage {n} wild items"),
     Goal("monster_loot_found", 3, "Collect {n} monster trophies in the mines"),
     Goal("goods_crafted", 4, "Craft {n} artisan goods or metal bars"),
+    Goal("trees_owned", 3, "Grow {n} fruit trees in the orchard"),
 )
 
 # Difficulty scales with the number of farmers: a lone farmer works longer
@@ -249,10 +297,10 @@ GOAL_POOL: tuple[Goal, ...] = (
 # Grandpa's goals, and attract Joja's attention faster.
 ACTIONS_PER_TURN_BY_PLAYERS = {1: 4, 2: 2, 3: 2, 4: 2}
 GOALS_BY_PLAYERS = {1: 4, 2: 4, 3: 5, 4: 6}
-BUNDLES_DEALT_BY_PLAYERS = {1: 4, 2: 5, 3: 12, 4: 16}
+BUNDLES_DEALT_BY_PLAYERS = {1: 4, 2: 5, 3: 11, 4: 15}
 FARM_PLOTS_BY_PLAYERS = {1: 6, 2: 6, 3: 8, 4: 8}
 FAST_JOJA_PLAYERS = 99  # disabled: big teams are dealt more bundles instead
-GOAL_FACTOR_BY_PLAYERS = {1: 0.75, 2: 0.75, 3: 1.25, 4: 1.5}
+GOAL_FACTOR_BY_PLAYERS = {1: 0.75, 2: 0.75, 3: 1.0, 4: 1.25}
 
 EVENT_DECK: tuple[EventCard, ...] = (
     # year-round weather and news
@@ -263,7 +311,9 @@ EVENT_DECK: tuple[EventCard, ...] = (
     EventCard("Storm", "A wild storm — no fishing this round.", "no_fishing"),
     EventCard("Mine Collapse", "Falling rocks — no mining or hunting this round.", "no_mining"),
     EventCard("Lucky Day", "The spirits are happy: +1 to every die roll this round.", "luck"),
-    EventCard("Traveling Cart", "Bargain seeds! Seeds cost half price this round.", "seed_sale"),
+    EventCard("Traveling Cart",
+              "Seeds are half price, and the cart sells wild goods from every season at a markup.",
+              "cart"),
     EventCard("Meteorite", "A meteorite fell in the night: +2 to mining rolls this round.", "meteorite"),
     EventCard("Crop Fairy", "A fairy visits the farm: one growing crop matures instantly.", "fairy",
               (SPRING, SUMMER, FALL)),

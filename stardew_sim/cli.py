@@ -51,6 +51,13 @@ def print_status(game: Game) -> None:
         print(f"  Farm plots ({len(game.plots)}/{game.farm_plots}): {crops}")
     if game.animals:
         print(f"  Animals: {', '.join(a.name for a in game.animals)}")
+    if game.trees:
+        orchard = ", ".join(
+            f"{t.tree.name}"
+            + ("" if t.mature else f" (sapling {t.growth}/{t.MATURE_ROUNDS})")
+            for t in game.trees
+        )
+        print(f"  Orchard: {orchard}")
     held = {k: v for k, v in sorted(game.inventory.items()) if v > 0}
     if held:
         print(f"  Inventory: {', '.join(f'{v}x {k}' for k, v in held.items())}")

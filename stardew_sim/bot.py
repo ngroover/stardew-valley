@@ -101,20 +101,47 @@ def choose_action(game: Game, player: Player) -> Action:
         if action := get("craft", output):
             return action
 
+    # Tap the forest trees for owed resins.
+    for resin in sorted(m for m in all_missing if m in data.TAPS):
+        if game.inventory[resin] == 0 and (action := get("tap", resin)):
+            return action
+
+    # The Traveling Cart is rare: grab owed forage (and craft ingredients)
+    # while it's here, especially anything out of season.
+    cart_wanted = {m for m in all_missing if m in _forage_names()}
+    for output in {m for m in all_missing if m in data.RECIPES}:
+        ingredient = data.RECIPES[output][0]
+        if ingredient in _forage_names() and game.inventory[ingredient] == 0:
+            cart_wanted.add(ingredient)
+    this_season = {f.name for f in data.FORAGE[game.season]}
+    for item in sorted(cart_wanted, key=lambda n: (n in this_season, n)):
+        if game.inventory[item] == 0 and (action := get("cart_buy", item)):
+            return action
+
+    # Plant saplings for owed orchard fruit.
+    fruit_to_tree = {t.fruit: t for t in data.TREES.values()}
+    fruit_missing = {m for m in all_missing if m in fruit_to_tree}
+    for fruit in sorted(fruit_missing):
+        tree = fruit_to_tree[fruit]
+        if not any(p.tree.name == tree.name for p in game.trees):
+            if action := get("buy_sapling", tree.name):
+                return action
+
     # Animal bundle: buy the animals whose products we still need — either
     # donated directly or as the ingredient of a crafted good we owe.
-    animal_products = {a.product for a in data.ANIMALS.values()}
+    animal_products = {p for a in data.ANIMALS.values() for p in a.products}
     animal_products_missing = {m for m in all_missing if m in animal_products}
     for output in craft_missing:
         ingredient = data.RECIPES[output][0]
         if ingredient in animal_products and game.inventory[ingredient] == 0:
             animal_products_missing.add(ingredient)
-    owned_products = {animal.product for animal in game.animals}
-    for animal in data.ANIMALS.values():
-        if animal.product in animal_products_missing and animal.product not in owned_products:
+    owned_products = {p for animal in game.animals for p in animal.products}
+    for animal in sorted(data.ANIMALS.values(), key=lambda a: a.cost):
+        if set(animal.products) & (animal_products_missing - owned_products):
             if action := get("buy_animal", animal.name):
                 return action
-    if animal_products_missing and get("tend"):
+    ripe_needed = fruit_missing & {t.tree.fruit for t in game.ripe_trees()}
+    if (animal_products_missing or ripe_needed) and get("tend"):
         return get("tend")
 
     # --- Season-critical gathering: these items vanish when the season turns.
@@ -133,6 +160,7 @@ def choose_action(game: Game, player: Player) -> Action:
         _hunt_for_needs,
         _farm_for_goal,
         _craft_for_goal,
+        _trees_for_goal,
         _befriend_for_goal,
         _forage_for_goal,
         _animals_for_goal,
@@ -186,15 +214,26 @@ def _forage_names() -> set[str]:
 
 
 def _forage_for_bundle_window(game, player, get):
-    """Forage while this season's bundle forageables can still be found."""
+    """Forage while this season's bundle forageables can still be found —
+    including forage owed as the ingredient of a crafted good (Wine needs
+    a Grape)."""
     this_season = {f.name for f in data.FORAGE[game.season]}
     if _missing_bundle_items(game, this_season):
         return get("forage")
+    for output in _missing_bundle_items(game, data.RECIPES):
+        ingredient = data.RECIPES[output][0]
+        if ingredient in this_season and game.inventory[ingredient] == 0:
+            return get("forage")
     return None
 
 
 def _fish_for_bundle(game, player, get):
     missing = _missing_bundle_items(game, data.FISH)
+    # Fish owed indirectly, as the ingredient of a dish a bundle still needs.
+    for output in _missing_bundle_items(game, data.RECIPES):
+        ingredient = data.RECIPES[output][0]
+        if ingredient in data.FISH and game.inventory[ingredient] == 0:
+            missing.add(ingredient)
     if not missing and not _unmet_goal(game, "fish_caught"):
         return None
     in_season = {f.name for f in game.fish_in_season()}
@@ -291,6 +330,15 @@ def _craft_for_goal(game, player, get):
         return action  # products become craftable next turn
     for animal in sorted(data.ANIMALS.values(), key=lambda a: a.cost):
         if action := get("buy_animal", animal.name):
+            return action
+    return None
+
+
+def _trees_for_goal(game, player, get):
+    if not _unmet_goal(game, "trees_owned"):
+        return None
+    for tree in sorted(data.TREES.values(), key=lambda t: t.cost):
+        if action := get("buy_sapling", tree.name):
             return action
     return None
 

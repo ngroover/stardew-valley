@@ -73,8 +73,28 @@ class ForageType:
 class AnimalType:
     name: str
     cost: int
-    product: str
-    product_price: int
+    products: tuple[str, ...]  # everything this animal yields per tending
+
+
+@dataclass(frozen=True)
+class TreeType:
+    name: str  # the fruit's name; the sapling is f"{name} Sapling"
+    cost: int
+    fruit: str
+    season: Season  # the season this tree bears fruit
+    fruit_price: int
+
+
+@dataclass
+class PlantedTree:
+    tree: TreeType
+    growth: int = 0
+
+    MATURE_ROUNDS = 3
+
+    @property
+    def mature(self) -> bool:
+        return self.growth >= self.MATURE_ROUNDS
 
 
 @dataclass
