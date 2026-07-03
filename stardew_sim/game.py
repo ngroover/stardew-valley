@@ -30,6 +30,7 @@ ITEM_PRICES: dict[str, int] = {
     **{name: loot.sell_price for name, loot in data.MONSTER_LOOT.items()},
     **{animal.product: animal.product_price for animal in data.ANIMALS.values()},
     **{f.name: f.sell_price for forage in data.FORAGE.values() for f in forage},
+    **{output: price for output, (_, price) in data.RECIPES.items()},
 }
 
 
@@ -250,6 +251,15 @@ class Game:
             actions.append(Action("harvest", label="Harvest ready crops"))
         if self.animals and not self.animals_tended:
             actions.append(Action("tend", label="Tend the animals (collect products)"))
+        for output, (ingredient, _) in data.RECIPES.items():
+            if self.inventory[ingredient] > 0:
+                actions.append(
+                    Action(
+                        "craft",
+                        output,
+                        label=f"Craft {output} from {ingredient} (all held)",
+                    )
+                )
 
         # Pierre's General Store
         for crop in in_season:
@@ -434,6 +444,20 @@ class Game:
         self.inventory.update(products)
         listing = ", ".join(f"{n}x {name}" for name, n in sorted(products.items()))
         return f"tended the animals and collected {listing}."
+
+    def _do_craft(self, player: Player, action: Action) -> str:
+        output = action.target
+        if output not in data.RECIPES:
+            return f"doesn't know how to craft {output}."
+        ingredient, _ = data.RECIPES[output]
+        count = self.inventory[ingredient]
+        if count <= 0:
+            return f"has no {ingredient} to craft with."
+        player.location = Location.FARM
+        self.inventory[ingredient] = 0
+        self.inventory[output] += count
+        self.stats["goods_crafted"] += count
+        return f"crafted {count}x {output} from {ingredient}."
 
     def _do_buy_seed(self, player: Player, action: Action) -> str:
         crop_name = action.target

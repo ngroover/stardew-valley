@@ -32,14 +32,17 @@ CROPS: dict[str, CropType] = {
         CropType("Kale", (SPRING,), 70, 2, 110),
         CropType("Strawberry", (SPRING,), 100, 2, 120),
         CropType("Cauliflower", (SPRING,), 80, 3, 175),
+        CropType("Rhubarb", (SPRING,), 100, 3, 220),
         CropType("Wheat", (SUMMER, FALL), 10, 1, 25),
         CropType("Hot Pepper", (SUMMER,), 40, 1, 45),
         CropType("Tomato", (SUMMER,), 50, 2, 90),
         CropType("Radish", (SUMMER,), 40, 2, 90),
         CropType("Corn", (SUMMER, FALL), 75, 2, 125),
         CropType("Blueberry", (SUMMER,), 80, 2, 150),
+        CropType("Red Cabbage", (SUMMER,), 100, 2, 260),
         CropType("Melon", (SUMMER,), 80, 3, 250),
         CropType("Bok Choy", (FALL,), 50, 1, 80),
+        CropType("Amaranth", (FALL,), 70, 2, 150),
         CropType("Beet", (FALL,), 20, 1, 100),
         CropType("Eggplant", (FALL,), 20, 2, 70),
         CropType("Yam", (FALL,), 60, 2, 160),
@@ -54,7 +57,10 @@ FISH: dict[str, FishType] = {
     for fish in [
         # name, seasons, waters, difficulty (d6 roll to meet), sell price
         FishType("Sunfish", (SPRING, SUMMER), "river", 3, 30),
+        FishType("Chub", (SPRING, SUMMER, FALL, WINTER), "river", 3, 50),
+        FishType("Rainbow Trout", (SUMMER,), "river", 4, 65),
         FishType("Shad", (SPRING, SUMMER, FALL), "river", 5, 60),
+        FishType("Pike", (SUMMER, WINTER), "river", 6, 100),
         FishType("Catfish", (SPRING, FALL), "river", 7, 200),
         FishType("Tiger Trout", (FALL, WINTER), "river", 6, 150),
         FishType("Salmon", (FALL,), "river", 5, 75),
@@ -87,6 +93,7 @@ MINE_LOOT: dict[str, MineLootType] = {
         MineLootType("Topaz", 2, 80),
         MineLootType("Amethyst", 3, 100),
         MineLootType("Iron Ore", 4, 30),
+        MineLootType("Frozen Geode", 5, 100),
         MineLootType("Frozen Tear", 5, 75),
         MineLootType("Jade", 5, 200),
         MineLootType("Aquamarine", 6, 180),
@@ -94,6 +101,7 @@ MINE_LOOT: dict[str, MineLootType] = {
         MineLootType("Fire Quartz", 8, 100),
         MineLootType("Ruby", 8, 250),
         MineLootType("Emerald", 9, 250),
+        MineLootType("Purple Mushroom", 9, 250),
         MineLootType("Diamond", 10, 300),
         MineLootType("Prismatic Shard", 12, 500),
     ]
@@ -133,6 +141,7 @@ FORAGE: dict[Season, tuple[ForageType, ...]] = {
         ForageType("Crystal Fruit", WINTER, 150),
         ForageType("Snow Yam", WINTER, 100),
         ForageType("Crocus", WINTER, 60),
+        ForageType("Nautilus Shell", WINTER, 120),
     ),
 }
 
@@ -144,6 +153,7 @@ ANIMALS: dict[str, AnimalType] = {
         AnimalType("Cow", cost=400, product="Milk", product_price=100),
         AnimalType("Sheep", cost=400, product="Wool", product_price=120),
         AnimalType("Goat", cost=500, product="Goat Milk", product_price=150),
+        AnimalType("Rabbit", cost=600, product="Rabbit's Foot", product_price=250),
         AnimalType("Pig", cost=800, product="Truffle", product_price=300),
     ]
 }
@@ -155,6 +165,21 @@ VILLAGER_NAMES = (
 )
 
 STONE_PRICE = 10  # consolation prize for a failed mining roll
+
+# Crafting: the farm's furnace and artisan machines turn one input into one
+# output (adapted from the video game's multi-input, timed machines).
+# output -> (input, sell price of the output)
+RECIPES: dict[str, tuple[str, int]] = {
+    "Copper Bar": ("Copper Ore", 60),
+    "Iron Bar": ("Iron Ore", 120),
+    "Gold Bar": ("Gold Ore", 250),
+    "Mayonnaise": ("Egg", 90),
+    "Duck Mayonnaise": ("Duck Egg", 150),
+    "Cheese": ("Milk", 180),
+    "Goat Cheese": ("Goat Milk", 250),
+    "Cloth": ("Wool", 220),
+    "Truffle Oil": ("Truffle", 450),
+}
 
 # The Vault asks for gold, not items.
 VAULT_TIERS = (400, 800, 1200)
@@ -180,6 +205,8 @@ def make_bundles() -> list[Bundle]:
          ("Corn", "Eggplant", "Pumpkin", "Yam")),
         ("Pantry", "Animal Bundle",
          ("Egg", "Duck Egg", "Milk", "Goat Milk", "Wool")),
+        ("Pantry", "Artisan Bundle",
+         ("Truffle Oil", "Cloth", "Goat Cheese", "Cheese")),
         ("Fish Tank", "River Fish Bundle",
          ("Sunfish", "Catfish", "Shad", "Tiger Trout")),
         ("Fish Tank", "Lake Fish Bundle",
@@ -189,11 +216,15 @@ def make_bundles() -> list[Bundle]:
         ("Fish Tank", "Night Fishing Bundle",
          ("Walleye", "Bream", "Eel")),
         ("Boiler Room", "Blacksmith's Bundle",
-         ("Copper Ore", "Iron Ore", "Gold Ore")),
+         ("Copper Bar", "Iron Bar", "Gold Bar")),
         ("Boiler Room", "Geologist's Bundle",
          ("Quartz", "Earth Crystal", "Frozen Tear", "Fire Quartz")),
         ("Boiler Room", "Adventurer's Bundle",
          ("Slime", "Bat Wing", "Solar Essence", "Void Essence")),
+        ("Bulletin Board", "Field Research Bundle",
+         ("Purple Mushroom", "Nautilus Shell", "Chub", "Frozen Geode")),
+        ("Bulletin Board", "Fodder Bundle",
+         ("Wheat", "Wheat", "Wheat", "Wheat", "Corn", "Corn")),
         ("Vault", "Vault Bundle", tuple(VAULT_ITEMS)),
     ]
     return [Bundle(name, room, items) for room, name, items in contents]
@@ -210,6 +241,7 @@ GOAL_POOL: tuple[Goal, ...] = (
     Goal("minerals_found", 6, "Find {n} ores, minerals, or gems"),
     Goal("forages_found", 8, "Forage {n} wild items"),
     Goal("monster_loot_found", 3, "Collect {n} monster trophies in the mines"),
+    Goal("goods_crafted", 4, "Craft {n} artisan goods or metal bars"),
 )
 
 # Difficulty scales with the number of farmers: a lone farmer works longer
@@ -217,7 +249,7 @@ GOAL_POOL: tuple[Goal, ...] = (
 # Grandpa's goals, and attract Joja's attention faster.
 ACTIONS_PER_TURN_BY_PLAYERS = {1: 4, 2: 2, 3: 2, 4: 2}
 GOALS_BY_PLAYERS = {1: 4, 2: 4, 3: 5, 4: 6}
-BUNDLES_DEALT_BY_PLAYERS = {1: 4, 2: 5, 3: 11, 4: 13}
+BUNDLES_DEALT_BY_PLAYERS = {1: 4, 2: 5, 3: 12, 4: 16}
 FARM_PLOTS_BY_PLAYERS = {1: 6, 2: 6, 3: 8, 4: 8}
 FAST_JOJA_PLAYERS = 99  # disabled: big teams are dealt more bundles instead
 GOAL_FACTOR_BY_PLAYERS = {1: 0.75, 2: 0.75, 3: 1.25, 4: 1.5}

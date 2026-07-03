@@ -51,14 +51,20 @@ first, or if winter ends with work unfinished.
 
 | Where | Action |
 |---|---|
-| Farm | Plant seeds, water everything, harvest ready crops, tend animals |
+| Farm | Plant seeds, water everything, harvest ready crops, tend animals, craft |
 | Pierre's General Store | Buy seeds for in-season crops |
-| Marnie's Ranch | Buy a Chicken, Duck, Cow, Goat, Sheep, or Pig |
+| Marnie's Ranch | Buy a Chicken, Duck, Cow, Goat, Sheep, Rabbit, or Pig |
 | The waters | Fish the river, lake, ocean, or night waters — roll against the fish's difficulty |
 | The Mines | Mine (descend a level and take loot unlocked at that depth) or hunt monsters for their drops |
 | Cindersap Forest | Forage two wild seasonal items (the Forager takes three) |
 | Pelican Town | Spend time with a villager (+1 heart) |
 | anywhere | *Free:* donate items (or gold, for the Vault) to bundles, or sell for gold |
+
+**Crafting**: the farm's furnace and artisan machines turn what you have
+into what the Center wants — ores smelt into bars for the Blacksmith's
+Bundle, and Milk, Goat Milk, Wool, Eggs, and Truffles become Cheese, Goat
+Cheese, Cloth, Mayonnaise, and Truffle Oil for the Artisan Bundle. One
+action converts everything of one kind you're holding, always at a profit.
 
 Everything is seasonal: crops wilt when their season ends (Corn and Wheat
 span two seasons), each fish has its own calendar, and every season has its
@@ -67,13 +73,16 @@ ahead and keep gold in reserve.
 
 ### The Community Center
 
-Bundle cards are dealt from the Center's five rooms:
+Bundle cards are dealt from the Center's six rooms:
 
 - **Crafts Room** — Spring/Summer/Fall/Winter Foraging bundles
-- **Pantry** — Spring/Summer/Fall Crops and Animal bundles
+- **Pantry** — Spring/Summer/Fall Crops, Animal, and Artisan bundles
 - **Fish Tank** — River, Lake, Ocean, and Night Fishing bundles
-- **Boiler Room** — Blacksmith's (ores), Geologist's (minerals), and
-  Adventurer's (monster loot) bundles
+- **Boiler Room** — Blacksmith's (smelted bars), Geologist's (minerals),
+  and Adventurer's (monster loot) bundles
+- **Bulletin Board** — Field Research (a Purple Mushroom from the deep
+  mines, a Nautilus Shell from the winter shore, a Chub, a Frozen Geode)
+  and Fodder (a wagonload of Wheat and Corn) bundles
 - **Vault** — three escalating donations of pure gold
 
 ### The Mines
@@ -96,11 +105,11 @@ Each farmer has a profession with a unique edge:
 ### Difficulty scaling
 
 Bigger teams take more total actions, so they are dealt more bundle cards
-(up to 13 of the 16) and chase more, and larger, Grandpa goals; a lone
-farmer takes four actions per turn and a smaller hand. Measured with the
-built-in bot (500 games per configuration), win rates land near **37% solo,
-45% for two, ~53% for three or four** — losing is supposed to be common in
-the valley.
+(a full table gets 16 of the 19 — nearly the whole Community Center) and
+chase more, and larger, Grandpa goals; a lone farmer takes four actions per
+turn and a smaller hand. Measured with the built-in bot (500 games per
+configuration), win rates land near **44–53% across every player count** —
+losing is supposed to be common in the valley.
 
 ## Project layout
 
@@ -124,11 +133,11 @@ the loop shown in `game.py`'s docstring.
 
 Item names, seasons, bundle contents, and the shape of the year follow
 Stardew Valley; prices and growth times are adapted to the simulator's
-weekly rounds and small co-op economy. Deliberate simplifications: no
-artisan machines, cooking, quality tiers, or crop regrowth; the Blacksmith's
-Bundle takes ores rather than smelted bars; and the Bulletin Board's
-cooked-goods bundles are omitted. Adding content is a one-line change in
-`data.py`.
+weekly rounds and small co-op economy. Deliberate simplifications: crafting
+is one-input/one-output with no machine timers, there is no cooking, quality
+tiers, or crop regrowth, and the Bulletin Board's cooked-goods bundles
+(Chef's, Dye, Enchanter's) are omitted. Adding content is a one-line change
+in `data.py`.
 
 ## Tuning the balance
 

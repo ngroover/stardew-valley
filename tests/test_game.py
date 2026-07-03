@@ -291,6 +291,39 @@ class TestTownAndAnimals(unittest.TestCase):
         game.perform(player, Action("tend"))
         self.assertEqual(game.inventory["Egg"], 1)
 
+    def test_crafting_converts_ingredients(self):
+        game = self.game
+        game.inventory["Milk"] = 2
+        game.perform(self.player, Action("craft", "Cheese"))
+        self.assertEqual(game.inventory["Cheese"], 2)
+        self.assertEqual(game.inventory["Milk"], 0)
+        self.assertEqual(game.stats["goods_crafted"], 2)
+
+    def test_smelting_ore_into_bars(self):
+        game = self.game
+        game.inventory["Gold Ore"] = 1
+        game.perform(self.player, Action("craft", "Gold Bar"))
+        self.assertEqual(game.inventory["Gold Bar"], 1)
+        self.assertEqual(game.inventory["Gold Ore"], 0)
+
+    def test_crafting_without_ingredients_does_nothing(self):
+        game = self.game
+        message = game.perform(self.player, Action("craft", "Cheese"))
+        self.assertIn("has no Milk", message)
+        self.assertEqual(game.inventory["Cheese"], 0)
+
+    def test_craft_actions_offered_only_with_ingredients(self):
+        game = self.game
+        offered = {a.target for a in game.available_actions(self.player) if a.kind == "craft"}
+        self.assertEqual(offered, set())
+        game.inventory["Wool"] = 1
+        offered = {a.target for a in game.available_actions(self.player) if a.kind == "craft"}
+        self.assertEqual(offered, {"Cloth"})
+
+    def test_recipe_outputs_are_priced_above_inputs(self):
+        for output, (ingredient, price) in data.RECIPES.items():
+            self.assertGreater(price, ITEM_PRICES[ingredient], output)
+
     def test_selling_earns_listed_price(self):
         game = self.game
         game.inventory["Melon"] = 2

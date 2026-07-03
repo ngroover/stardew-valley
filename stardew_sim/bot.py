@@ -36,9 +36,21 @@ def free_actions(game: Game, player: Player) -> list[Action]:
         else:
             donations.append(a)
     donated = {a.target for a in donations}
+    # Never sell the raw ingredient of a crafted good a bundle still needs;
+    # while the crafting goal is open, hold every ingredient for the workshop.
+    protected = {
+        data.RECIPES[output][0]
+        for output in _missing_bundle_items(game, data.RECIPES)
+    }
+    if _unmet_goal(game, "goods_crafted"):
+        protected |= {ingredient for ingredient, _ in data.RECIPES.values()}
     # Selling a just-donated item's surplus happens on the next pass, once the
     # donation is recorded; only clearly-surplus items are sold this pass.
-    sales = [a for a in available if a.kind == "sell" and a.target not in donated]
+    sales = [
+        a
+        for a in available
+        if a.kind == "sell" and a.target not in donated and a.target not in protected
+    ]
     return donations + sales
 
 
@@ -83,9 +95,20 @@ def choose_action(game: Game, player: Player) -> Action:
         ):
             return Action("buy_seed", crop_name, count=needed)
 
-    # Animal bundle: buy the animals whose products we still need, and tend.
+    # Craft bundle goods as soon as their ingredient is on hand.
+    craft_missing = {m for m in all_missing if m in data.RECIPES}
+    for output in sorted(craft_missing):
+        if action := get("craft", output):
+            return action
+
+    # Animal bundle: buy the animals whose products we still need — either
+    # donated directly or as the ingredient of a crafted good we owe.
     animal_products = {a.product for a in data.ANIMALS.values()}
     animal_products_missing = {m for m in all_missing if m in animal_products}
+    for output in craft_missing:
+        ingredient = data.RECIPES[output][0]
+        if ingredient in animal_products and game.inventory[ingredient] == 0:
+            animal_products_missing.add(ingredient)
     owned_products = {animal.product for animal in game.animals}
     for animal in data.ANIMALS.values():
         if animal.product in animal_products_missing and animal.product not in owned_products:
@@ -109,6 +132,7 @@ def choose_action(game: Game, player: Player) -> Action:
         _mine_for_needs,
         _hunt_for_needs,
         _farm_for_goal,
+        _craft_for_goal,
         _befriend_for_goal,
         _forage_for_goal,
         _animals_for_goal,
@@ -174,8 +198,15 @@ def _fish_for_bundle(game, player, get):
     if not missing and not _unmet_goal(game, "fish_caught"):
         return None
     in_season = {f.name for f in game.fish_in_season()}
+
+    def windows_left(name: str) -> int:
+        """Season windows this fish still has before the year ends."""
+        return sum(1 for s in data.FISH[name].seasons if s.order >= game.season_index)
+
+    # Chase the fish about to leave for the year before the easy ones.
     targets = sorted(
-        (missing & in_season) or in_season, key=lambda n: data.FISH[n].difficulty
+        (missing & in_season) or in_season,
+        key=lambda n: (windows_left(n), data.FISH[n].difficulty),
     )
     for name in targets:
         if action := get("fish", name):
@@ -194,6 +225,11 @@ def _dig_deeper(game, get):
 
 def _mine_for_needs(game, player, get):
     missing = _missing_bundle_items(game, data.MINE_LOOT)
+    # Ores owed indirectly, as the ingredient of a bar a bundle still needs.
+    for output in _missing_bundle_items(game, data.RECIPES):
+        ingredient = data.RECIPES[output][0]
+        if ingredient in data.MINE_LOOT and game.inventory[ingredient] == 0:
+            missing.add(ingredient)
     for name in sorted(missing, key=lambda n: data.MINE_LOOT[n].min_depth):
         if action := get("mine", name):
             return action
@@ -241,6 +277,21 @@ def _farm_for_goal(game, player, get):
         if game.gold >= crop.seed_cost and get("buy_seed", crop.name):
             count = min(needed - in_pipeline, game.gold // crop.seed_cost)
             return Action("buy_seed", crop.name, count=max(1, count))
+    return None
+
+
+def _craft_for_goal(game, player, get):
+    """Work toward the crafting goal: craft what's on hand, else raise inputs."""
+    if not _unmet_goal(game, "goods_crafted"):
+        return None
+    for output in data.RECIPES:
+        if action := get("craft", output):
+            return action
+    if game.animals and (action := get("tend")):
+        return action  # products become craftable next turn
+    for animal in sorted(data.ANIMALS.values(), key=lambda a: a.cost):
+        if action := get("buy_animal", animal.name):
+            return action
     return None
 
 
