@@ -1,8 +1,13 @@
 # Stardew Valley Board Game Simulator
 
 A cooperative board game simulation inspired by *Stardew Valley: The Board
-Game*. Play it interactively in your terminal with 1–4 farmers, watch a bot
-play a full game, or run thousands of simulated games to study the balance.
+Game*, stocked with content from Stardew Valley itself: the Community
+Center's rooms and bundles, season-locked crops, seasonal fish across four
+waters, the mine's ore-and-gem ladder, monster hunting, farm animals, wild
+forage, villagers, and festival events.
+
+Play it interactively in your terminal with 1–4 farmers, watch a bot play a
+full game, or run thousands of simulated games to study the balance.
 
 Pure Python 3.11+, no dependencies.
 
@@ -27,15 +32,18 @@ Every command accepts `--seed` for reproducible games.
 ## The game
 
 You and your fellow farmers work together through one year — Spring, Summer,
-Fall, and Winter, five weeks each. You **win** by completing all six
-Community Center bundles *and* every one of Grandpa's goals before the year
-ends. You **lose** if the Joja track fills up first (it advances every week,
-faster with big groups) or if winter ends with work unfinished.
+Fall, and Winter, five weeks each. At setup, the game deals a hand of
+**Community Center bundle cards** (more cards for bigger teams) and a set of
+**Grandpa's goals**. You **win** by completing every dealt bundle *and*
+every goal before the year ends. You **lose** if the Joja track fills up
+first, or if winter ends with work unfinished.
 
 ### A week (round)
 
-1. An **event card** is revealed: rain waters your crops, storms close the
-   beach, festivals bring villagers together, Joja runs a sale...
+1. An **event card** is revealed. Some are year-round weather (rain waters
+   your crops, storms close the waters, a meteorite cracks open the mines);
+   others are that season's festivals — the Egg Festival, the Luau, the
+   Stardew Valley Fair, the Night Market...
 2. Each farmer takes their actions (two per week; a lone farmer takes four).
 3. Watered crops grow, and the Joja track advances.
 
@@ -45,16 +53,36 @@ faster with big groups) or if winter ends with work unfinished.
 |---|---|
 | Farm | Plant seeds, water everything, harvest ready crops, tend animals |
 | Pierre's General Store | Buy seeds for in-season crops |
-| Marnie's Ranch | Buy a Chicken, Cow, or Sheep |
-| Beach | Fish — roll a die against the fish's difficulty |
-| The Mines | Mine — descend a level and find that depth's mineral |
-| Cindersap Forest | Forage a wild seasonal item |
+| Marnie's Ranch | Buy a Chicken, Duck, Cow, Goat, Sheep, or Pig |
+| The waters | Fish the river, lake, ocean, or night waters — roll against the fish's difficulty |
+| The Mines | Mine (descend a level and take loot unlocked at that depth) or hunt monsters for their drops |
+| Cindersap Forest | Forage two wild seasonal items (the Forager takes three) |
 | Pelican Town | Spend time with a villager (+1 heart) |
-| anywhere | *Free:* donate an item to a bundle, or sell items for gold |
+| anywhere | *Free:* donate items (or gold, for the Vault) to bundles, or sell for gold |
 
-Crops are season-locked: anything still growing when the season turns will
-wilt. A 3-week crop like Pumpkin must be planted in week 1 or 2 — plan ahead
-and keep gold in reserve.
+Everything is seasonal: crops wilt when their season ends (Corn and Wheat
+span two seasons), each fish has its own calendar, and every season has its
+own forage. A 3-week crop like Pumpkin must be planted by week 2 — plan
+ahead and keep gold in reserve.
+
+### The Community Center
+
+Bundle cards are dealt from the Center's five rooms:
+
+- **Crafts Room** — Spring/Summer/Fall/Winter Foraging bundles
+- **Pantry** — Spring/Summer/Fall Crops and Animal bundles
+- **Fish Tank** — River, Lake, Ocean, and Night Fishing bundles
+- **Boiler Room** — Blacksmith's (ores), Geologist's (minerals), and
+  Adventurer's (monster loot) bundles
+- **Vault** — three escalating donations of pure gold
+
+### The Mines
+
+Each successful mining roll descends one level and yields loot unlocked at
+that depth — from Copper Ore and Quartz near the surface, through Amethyst,
+Jade, and Gold Ore, down to Diamonds at level 10 and a Prismatic Shard at
+level 12. Once inside, farmers can instead hunt monsters for Slime, Bat
+Wings, Solar Essence, and Void Essence.
 
 ### Professions
 
@@ -62,26 +90,23 @@ Each farmer has a profession with a unique edge:
 
 - **Farmer** — each harvest yields one bonus crop
 - **Fisher** — +2 on fishing rolls
-- **Miner** — +2 on mining rolls
-- **Forager** — forages two items at a time
+- **Miner** — +2 on mining and hunting rolls
+- **Forager** — forages three items at a time
 
 ### Difficulty scaling
 
-Bigger teams take more total actions, so the valley demands more of them:
-three and four farmers owe **two or three copies** of every bundle item,
-chase more (and, at four, doubled) Grandpa goals, and attract Joja's
-attention faster. Solo play compensates with four actions per turn — it is
-the hardest way to play.
-
-Measured with the built-in bot (500+ games per configuration), win rates
-land near **35% solo, 50% for two, ~55–60% for three or four** — losing is
-supposed to be common in the valley.
+Bigger teams take more total actions, so they are dealt more bundle cards
+(up to 13 of the 16) and chase more, and larger, Grandpa goals; a lone
+farmer takes four actions per turn and a smaller hand. Measured with the
+built-in bot (500 games per configuration), win rates land near **37% solo,
+45% for two, ~53% for three or four** — losing is supposed to be common in
+the valley.
 
 ## Project layout
 
 ```
 stardew_sim/
-  models.py    # dataclasses: crops, bundles, goals, players, actions...
+  models.py    # dataclasses: crops, fish, bundles, goals, players, actions...
   data.py      # all game content and tuning constants
   game.py      # the engine: turn structure, rules, win/loss
   bot.py       # heuristic autoplayer + Monte Carlo simulate()
@@ -95,10 +120,20 @@ The engine is driver-agnostic: `Game` exposes `start_round()`,
 so new frontends (web UI, smarter bots, RL agents) only need to implement
 the loop shown in `game.py`'s docstring.
 
+## Fidelity notes
+
+Item names, seasons, bundle contents, and the shape of the year follow
+Stardew Valley; prices and growth times are adapted to the simulator's
+weekly rounds and small co-op economy. Deliberate simplifications: no
+artisan machines, cooking, quality tiers, or crop regrowth; the Blacksmith's
+Bundle takes ores rather than smelted bars; and the Bulletin Board's
+cooked-goods bundles are omitted. Adding content is a one-line change in
+`data.py`.
+
 ## Tuning the balance
 
 All the knobs live at the bottom of `stardew_sim/data.py` — seed prices,
-event deck, Joja track length, per-player-count scaling tables. After
+the event deck, Joja track length, per-player-count scaling tables. After
 changing anything, re-run the balance report:
 
 ```bash

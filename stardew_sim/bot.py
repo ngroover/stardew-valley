@@ -2,7 +2,7 @@
 
 The bot is deliberately simple: donate and sell for free, keep the farm
 running, and send each farmer toward the work their profession is best at,
-prioritising whatever the bundles and Grandpa's goals still need.
+prioritising whatever the dealt bundles and Grandpa's goals still need.
 """
 
 from __future__ import annotations
@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 
 from . import data
 from .game import Game, GameResult
-from .models import Action, Player, Profession
+from .models import Action, Player, Profession, Season
+
+GOLD_RESERVE = 250  # keep this much banked for next season's bundle seeds
 
 
 def _index(actions: list[Action]) -> dict[tuple[str, str], Action]:
@@ -21,7 +23,18 @@ def _index(actions: list[Action]) -> dict[tuple[str, str], Action]:
 def free_actions(game: Game, player: Player) -> list[Action]:
     """All free actions worth taking right now: donate what's needed, sell the rest."""
     available = [a for a in game.available_actions(player) if a.free]
-    donations = [a for a in available if a.kind == "donate"]
+    donations = []
+    for a in available:
+        if a.kind != "donate":
+            continue
+        if a.target in data.VAULT_ITEMS:
+            # Give the Vault gold only when flush — or when the year is ending.
+            amount = data.VAULT_ITEMS[a.target]
+            final_season = game.season_index >= data.SEASONS_PER_GAME - 1
+            if game.gold - amount >= GOLD_RESERVE or (final_season and game.gold >= amount):
+                donations.append(a)
+        else:
+            donations.append(a)
     donated = {a.target for a in donations}
     # Selling a just-donated item's surplus happens on the next pass, once the
     # donation is recorded; only clearly-surplus items are sold this pass.
@@ -42,7 +55,7 @@ def choose_action(game: Game, player: Player) -> Action:
             return action
 
     # Plant bundle crops before anything else, then any seeds we hold.
-    crop_bundle_missing = _missing_bundle_items(game, kind="crop")
+    crop_bundle_missing = _missing_bundle_items(game, data.CROPS)
     for crop_name in sorted(
         (name for name in data.CROPS if game.seeds[name] > 0),
         key=lambda name: (name not in crop_bundle_missing, -data.CROPS[name].growth_rounds),
@@ -50,10 +63,9 @@ def choose_action(game: Game, player: Player) -> Action:
         if action := get("plant", crop_name):
             return action
 
-    # Buy seeds for missing bundle crops that can still mature this season.
+    # Buy seeds for missing bundle crops that can still mature in time.
     # Buy only what the bundle still needs so one crop doesn't drain the
     # gold the others need.
-    rounds_left = data.ROUNDS_PER_SEASON - game.round_in_season
     all_missing = [m for b in game.bundles for m in b.missing]
     for crop_name in sorted(
         crop_bundle_missing, key=lambda name: -data.CROPS[name].growth_rounds
@@ -65,14 +77,15 @@ def choose_action(game: Game, player: Player) -> Action:
         needed = all_missing.count(crop_name) - pipeline
         if (
             needed > 0
-            and crop.season is game.season
-            and crop.growth_rounds <= rounds_left
+            and game.season in crop.seasons
+            and crop.growth_rounds <= _crop_rounds_left(game, crop)
             and get("buy_seed", crop_name)
         ):
             return Action("buy_seed", crop_name, count=needed)
 
     # Animal bundle: buy the animals whose products we still need, and tend.
-    animal_products_missing = _missing_bundle_items(game, kind="animal")
+    animal_products = {a.product for a in data.ANIMALS.values()}
+    animal_products_missing = {m for m in all_missing if m in animal_products}
     owned_products = {animal.product for animal in game.animals}
     for animal in data.ANIMALS.values():
         if animal.product in animal_products_missing and animal.product not in owned_products:
@@ -80,6 +93,10 @@ def choose_action(game: Game, player: Player) -> Action:
                 return action
     if animal_products_missing and get("tend"):
         return get("tend")
+
+    # --- Season-critical gathering: these items vanish when the season turns.
+    if action := _forage_for_bundle_window(game, player, get):
+        return action
 
     # --- Profession specialties aimed at open bundles/goals.
     specialty = _profession_task(game, player, get)
@@ -90,6 +107,8 @@ def choose_action(game: Game, player: Player) -> Action:
     for task in (
         _fish_for_bundle,
         _mine_for_needs,
+        _hunt_for_needs,
+        _farm_for_goal,
         _befriend_for_goal,
         _forage_for_goal,
         _animals_for_goal,
@@ -105,19 +124,20 @@ def choose_action(game: Game, player: Player) -> Action:
     return get("pass") or Action("pass")
 
 
-def _missing_bundle_items(game: Game, kind: str) -> set[str]:
-    missing: set[str] = set()
-    for bundle in game.bundles:
-        for item in bundle.missing:
-            if kind == "crop" and item in data.CROPS:
-                missing.add(item)
-            elif kind == "animal" and item in {a.product for a in data.ANIMALS.values()}:
-                missing.add(item)
-            elif kind == "fish" and item in data.FISH:
-                missing.add(item)
-            elif kind == "mineral" and item in data.MINERALS:
-                missing.add(item)
-    return missing
+def _missing_bundle_items(game: Game, catalog) -> set[str]:
+    """Names from `catalog` still owed to any dealt bundle."""
+    return {
+        item for bundle in game.bundles for item in bundle.missing if item in catalog
+    }
+
+
+def _crop_rounds_left(game: Game, crop) -> int:
+    """Watering rounds this crop can still get before it would wilt."""
+    left = data.ROUNDS_PER_SEASON - game.round_in_season
+    next_index = game.season_index + 1
+    if next_index < data.SEASONS_PER_GAME and list(Season)[next_index] in crop.seasons:
+        left += data.ROUNDS_PER_SEASON
+    return left
 
 
 def _unmet_goal(game: Game, metric: str) -> bool:
@@ -128,26 +148,99 @@ def _profession_task(game, player, get):
     if player.profession is Profession.FISHER:
         return _fish_for_bundle(game, player, get)
     if player.profession is Profession.MINER:
-        return _mine_for_needs(game, player, get)
-    if player.profession is Profession.FORAGER and _unmet_goal(game, "forages_found"):
+        return _mine_for_needs(game, player, get) or _hunt_for_needs(game, player, get)
+    if player.profession is Profession.FORAGER and (
+        _unmet_goal(game, "forages_found")
+        or _missing_bundle_items(game, _forage_names())
+    ):
+        return get("forage")
+    return None
+
+
+def _forage_names() -> set[str]:
+    return {f.name for items in data.FORAGE.values() for f in items}
+
+
+def _forage_for_bundle_window(game, player, get):
+    """Forage while this season's bundle forageables can still be found."""
+    this_season = {f.name for f in data.FORAGE[game.season]}
+    if _missing_bundle_items(game, this_season):
         return get("forage")
     return None
 
 
 def _fish_for_bundle(game, player, get):
-    missing = _missing_bundle_items(game, kind="fish")
+    missing = _missing_bundle_items(game, data.FISH)
     if not missing and not _unmet_goal(game, "fish_caught"):
         return None
-    targets = sorted(missing or set(data.FISH), key=lambda n: data.FISH[n].difficulty)
+    in_season = {f.name for f in game.fish_in_season()}
+    targets = sorted(
+        (missing & in_season) or in_season, key=lambda n: data.FISH[n].difficulty
+    )
     for name in targets:
         if action := get("fish", name):
             return action
     return None
 
 
+def _dig_deeper(game, get):
+    """Mine targeting the most valuable loot reachable on the next descent."""
+    unlocked = [
+        m for m in data.MINE_LOOT.values() if m.min_depth <= game.mine_depth + 1
+    ]
+    best = max(unlocked, key=lambda m: m.sell_price)
+    return get("mine", best.name)
+
+
 def _mine_for_needs(game, player, get):
-    if _missing_bundle_items(game, kind="mineral") or _unmet_goal(game, "mine_depth"):
-        return get("mine")
+    missing = _missing_bundle_items(game, data.MINE_LOOT)
+    for name in sorted(missing, key=lambda n: data.MINE_LOOT[n].min_depth):
+        if action := get("mine", name):
+            return action
+    if missing or _unmet_goal(game, "mine_depth"):
+        return _dig_deeper(game, get)  # descend toward still-locked loot
+    return None
+
+
+def _hunt_for_needs(game, player, get):
+    missing = _missing_bundle_items(game, data.MONSTER_LOOT)
+    for name in sorted(missing, key=lambda n: data.MONSTER_LOOT[n].min_depth):
+        if action := get("hunt", name):
+            return action
+    if missing:
+        return _dig_deeper(game, get)  # the loot lives deeper down
+    if _unmet_goal(game, "monster_loot_found"):
+        for name in sorted(data.MONSTER_LOOT, key=lambda n: data.MONSTER_LOOT[n].min_depth):
+            if action := get("hunt", name):
+                return action
+        return _dig_deeper(game, get)
+    return None
+
+
+def _farm_for_goal(game, player, get):
+    """Plant quick, cheap crops to work toward the harvest-count goal."""
+    if not _unmet_goal(game, "crops_harvested"):
+        return None
+    in_pipeline = len(game.plots) + game.seeds.total()
+    needed = max(
+        g.target - game.metric_value(g.metric)
+        for g in game.goals
+        if g.metric == "crops_harvested"
+    )
+    if in_pipeline >= needed:
+        return None
+    candidates = sorted(
+        (
+            c
+            for c in game.crops_in_season()
+            if c.growth_rounds <= _crop_rounds_left(game, c)
+        ),
+        key=lambda c: (c.growth_rounds, c.seed_cost),
+    )
+    for crop in candidates:
+        if game.gold >= crop.seed_cost and get("buy_seed", crop.name):
+            count = min(needed - in_pipeline, game.gold // crop.seed_cost)
+            return Action("buy_seed", crop.name, count=max(1, count))
     return None
 
 
@@ -161,7 +254,9 @@ def _befriend_for_goal(game, player, get):
 
 
 def _forage_for_goal(game, player, get):
-    return get("forage") if _unmet_goal(game, "forages_found") else None
+    if _unmet_goal(game, "forages_found") or _missing_bundle_items(game, _forage_names()):
+        return get("forage")
+    return None
 
 
 def _animals_for_goal(game, player, get):
@@ -173,18 +268,16 @@ def _animals_for_goal(game, player, get):
     return None
 
 
-GOLD_RESERVE = 250  # keep this much banked for next season's bundle seeds
-
-
 def _money_maker(game, player, get):
     if player.profession is Profession.FISHER:
+        in_season = game.fish_in_season()
         best = max(
-            data.FISH.values(),
+            in_season,
             key=lambda f: max(0, 7 + player.fishing_bonus - f.difficulty) * f.sell_price,
         )
         return get("fish", best.name)
     if player.profession is Profession.MINER:
-        return get("mine")
+        return _dig_deeper(game, get)
     if action := _cash_crop(game, get):
         return action
     return get("forage")
@@ -192,12 +285,11 @@ def _money_maker(game, player, get):
 
 def _cash_crop(game, get):
     """With bundle crops secured and spare gold, farm the best in-season crop."""
-    rounds_left = data.ROUNDS_PER_SEASON - game.round_in_season
     candidates = sorted(
         (
             c
-            for c in data.CROPS.values()
-            if c.season is game.season and c.growth_rounds <= rounds_left
+            for c in game.crops_in_season()
+            if c.growth_rounds <= _crop_rounds_left(game, c)
         ),
         key=lambda c: -(c.sell_price - c.seed_cost),
     )

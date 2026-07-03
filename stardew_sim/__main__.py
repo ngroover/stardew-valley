@@ -47,7 +47,8 @@ def main() -> None:
         from . import data
 
         goals = data.GOALS_BY_PLAYERS[args.players]
-        print(f"  Average bundles completed: {report.total_bundles / report.games:.1f}/6")
+        dealt = data.BUNDLES_DEALT_BY_PLAYERS[args.players]
+        print(f"  Average bundles completed: {report.total_bundles / report.games:.1f}/{dealt}")
         print(f"  Average goals met:         {report.total_goals / report.games:.1f}/{goals}")
 
 

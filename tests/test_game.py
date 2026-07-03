@@ -9,7 +9,11 @@ from stardew_sim.models import Action, EventCard, Profession, Season, Villager
 
 
 def make_game(players=("Ann", "Bob"), seed=7):
-    return Game(list(players), seed=seed)
+    game = Game(list(players), seed=seed)
+    # Rule tests need specific bundles present, so pin the full set rather
+    # than relying on the random deal.
+    game.bundles = data.make_bundles()
+    return game
 
 
 def force_event(game, effect, name="Test Event"):
@@ -37,10 +41,17 @@ class TestSetup(unittest.TestCase):
             self.assertEqual(len(game.goals), expected)
             self.assertEqual(len({g.metric for g in game.goals}), expected)
 
+    def test_bundles_dealt_by_player_count(self):
+        for count in range(1, 5):
+            game = Game([f"P{i}" for i in range(count)], seed=1)
+            self.assertEqual(len(game.bundles), data.BUNDLES_DEALT_BY_PLAYERS[count])
+
     def test_seeded_games_are_reproducible(self):
-        goals_a = Game(["A"], seed=123).goals
-        goals_b = Game(["A"], seed=123).goals
-        self.assertEqual(goals_a, goals_b)
+        game_a, game_b = Game(["A"], seed=123), Game(["A"], seed=123)
+        self.assertEqual(game_a.goals, game_b.goals)
+        self.assertEqual(
+            [b.name for b in game_a.bundles], [b.name for b in game_b.bundles]
+        )
 
 
 class TestFarming(unittest.TestCase):
@@ -110,7 +121,7 @@ class TestFarming(unittest.TestCase):
         game.perform(farmer, Action("harvest"))
         self.assertEqual(game.inventory["Parsnip"], 3)  # 2 planted + 1 bonus
 
-    def test_crops_wilt_at_season_change(self):
+    def test_single_season_crops_wilt_at_season_change(self):
         game = self.game
         game.seeds["Cauliflower"] = 1
         game.perform(self.player, Action("plant", "Cauliflower"))
@@ -118,6 +129,24 @@ class TestFarming(unittest.TestCase):
         game.end_round()
         self.assertIs(game.season, Season.SUMMER)
         self.assertEqual(len(game.plots), 0)
+
+    def test_multi_season_crops_survive_season_change(self):
+        game = self.game
+        game.season_index = 1  # Summer
+        game.seeds["Corn"] = 1  # Corn grows in Summer and Fall
+        game.perform(self.player, Action("plant", "Corn"))
+        game.round_in_season = data.ROUNDS_PER_SEASON
+        game.end_round()
+        self.assertIs(game.season, Season.FALL)
+        self.assertEqual(len(game.plots), 1)
+
+    def test_fairy_event_matures_a_crop(self):
+        game = self.game
+        game.seeds["Cauliflower"] = 1
+        game.perform(self.player, Action("plant", "Cauliflower"))
+        game.rng = _ForcedChoiceRandom("Crop Fairy")
+        game.start_round()
+        self.assertTrue(game.plots[0].ready)
 
 
 class TestFishingAndMining(unittest.TestCase):
@@ -142,7 +171,17 @@ class TestFishingAndMining(unittest.TestCase):
     def test_failed_catch_adds_nothing(self):
         game = self.game
         game.rng = _ForcedRollRandom(1)
-        game.perform(game.players[0], Action("fish", "Pufferfish"))
+        game.perform(game.players[0], Action("fish", "Catfish"))
+        self.assertEqual(game.inventory["Catfish"], 0)
+
+    def test_out_of_season_fish_cannot_be_caught(self):
+        game = self.game  # it is Spring; Pufferfish is Summer-only
+        offered = {a.target for a in game.available_actions(game.players[0]) if a.kind == "fish"}
+        self.assertNotIn("Pufferfish", offered)
+        self.assertIn("Sardine", offered)
+        game.rng = _ForcedRollRandom(6)
+        message = game.perform(game.players[0], Action("fish", "Pufferfish"))
+        self.assertIn("can't catch", message)
         self.assertEqual(game.inventory["Pufferfish"], 0)
 
     def test_storm_blocks_fishing(self):
@@ -153,15 +192,28 @@ class TestFishingAndMining(unittest.TestCase):
         self.assertIn("storm", message)
         self.assertEqual(self.game.inventory["Sardine"], 0)
 
-    def test_mining_success_descends_and_finds_tier_mineral(self):
+    def test_mining_success_descends_and_finds_loot(self):
         game = self.game
         game.rng = _ForcedRollRandom(6)
-        game.perform(game.players[0], Action("mine"))
+        game.perform(game.players[0], Action("mine", "Quartz"))
         self.assertEqual(game.mine_depth, 1)
         self.assertEqual(game.inventory["Quartz"], 1)
-        game.mine_depth = 6  # next success reaches diamond depth
+        self.assertEqual(game.stats["minerals_found"], 1)
+
+    def test_mining_untargeted_takes_best_value_loot(self):
+        game = self.game
+        game.mine_depth = 9
+        game.rng = _ForcedRollRandom(6)
         game.perform(game.players[0], Action("mine"))
-        self.assertEqual(game.inventory["Diamond"], 1)
+        self.assertEqual(game.mine_depth, 10)
+        self.assertEqual(game.inventory["Diamond"], 1)  # best value at level 10
+
+    def test_mining_locked_target_falls_back(self):
+        game = self.game
+        game.rng = _ForcedRollRandom(6)
+        game.perform(game.players[0], Action("mine", "Diamond"))  # needs level 10
+        self.assertEqual(game.inventory["Diamond"], 0)
+        self.assertEqual(game.inventory["Quartz"], 1)  # best available at level 1
 
     def test_mining_middling_roll_earns_stone_gold(self):
         game = self.game
@@ -171,12 +223,38 @@ class TestFishingAndMining(unittest.TestCase):
         self.assertEqual(game.gold, gold_before + data.STONE_PRICE)
         self.assertEqual(game.mine_depth, 0)
 
+    def test_hunting_requires_entering_the_mines(self):
+        game = self.game
+        game.rng = _ForcedRollRandom(6)
+        message = game.perform(game.players[0], Action("hunt", "Slime"))
+        self.assertIn("must enter the mines", message)
+        game.mine_depth = 1
+        game.perform(game.players[0], Action("hunt", "Slime"))
+        self.assertEqual(game.inventory["Slime"], 1)
+        self.assertEqual(game.stats["monster_loot_found"], 1)
+
     def test_luck_event_boosts_rolls(self):
         game = self.game
         force_event(game, "luck")
         game.rng = _ForcedRollRandom(2)  # 2 + luck 1 = 3, enough for a Sardine
         game.perform(game.players[0], Action("fish", "Sardine"))
         self.assertEqual(game.inventory["Sardine"], 1)
+
+    def test_meteorite_event_boosts_mining(self):
+        game = self.game
+        force_event(game, "meteorite")
+        game.rng = _ForcedRollRandom(2)  # 2 + meteorite 2 = 4: success
+        game.perform(game.players[0], Action("mine", "Quartz"))
+        self.assertEqual(game.mine_depth, 1)
+
+    def test_events_are_seasonal(self):
+        # Rain never appears in Winter; the Night Market only appears there.
+        winter = {e.name for e in data.EVENT_DECK if not e.seasons or Season.WINTER in e.seasons}
+        self.assertNotIn("Rain", winter)
+        self.assertIn("Night Market", winter)
+        spring = {e.name for e in data.EVENT_DECK if not e.seasons or Season.SPRING in e.seasons}
+        self.assertIn("Rain", spring)
+        self.assertNotIn("Night Market", spring)
 
 
 class TestTownAndAnimals(unittest.TestCase):
@@ -196,9 +274,9 @@ class TestTownAndAnimals(unittest.TestCase):
 
     def test_festival_doubles_hearts(self):
         force_event(self.game, "festival")
-        self.game.perform(self.player, Action("befriend", "Robin"))
-        robin = next(v for v in self.game.villagers if v.name == "Robin")
-        self.assertEqual(robin.hearts, 2)
+        self.game.perform(self.player, Action("befriend", "Abigail"))
+        abigail = next(v for v in self.game.villagers if v.name == "Abigail")
+        self.assertEqual(abigail.hearts, 2)
 
     def test_buy_and_tend_animals(self):
         game, player = self.game, self.player
@@ -222,6 +300,15 @@ class TestTownAndAnimals(unittest.TestCase):
         self.assertEqual(game.stats["gold_earned"], 2 * ITEM_PRICES["Melon"])
         self.assertEqual(game.inventory["Melon"], 0)
 
+    def test_night_market_boosts_sales(self):
+        game = self.game
+        force_event(game, "market")
+        game.inventory["Melon"] = 1
+        gold_before = game.gold
+        game.perform(self.player, Action("sell", "Melon"))
+        expected = ITEM_PRICES["Melon"] + ITEM_PRICES["Melon"] // 2
+        self.assertEqual(game.gold, gold_before + expected)
+
 
 class TestBundlesAndEndings(unittest.TestCase):
     def setUp(self):
@@ -234,8 +321,8 @@ class TestBundlesAndEndings(unittest.TestCase):
         game = self.game
         game.inventory["Sardine"] = 1
         game.perform(self.player, Action("donate", "Sardine"))
-        fish_bundle = next(b for b in game.bundles if b.name == "Fish Bundle")
-        self.assertIn("Sardine", fish_bundle.donated)
+        bundle = next(b for b in game.bundles if b.name == "Ocean Fish Bundle")
+        self.assertEqual(bundle.donated["Sardine"], 1)
         self.assertEqual(game.inventory["Sardine"], 0)
 
     def test_donating_unneeded_item_does_nothing(self):
@@ -245,6 +332,19 @@ class TestBundlesAndEndings(unittest.TestCase):
         game.perform(self.player, Action("donate", "Sardine"))
         self.assertEqual(game.inventory["Sardine"], 1)  # second donation refused
 
+    def test_vault_takes_gold_donations(self):
+        game = self.game
+        item = next(iter(data.VAULT_ITEMS))
+        amount = data.VAULT_ITEMS[item]
+        game.gold = amount - 1
+        game.perform(self.player, Action("donate", item))
+        self.assertEqual(game.gold, amount - 1)  # refused: can't afford
+        game.gold = amount + 50
+        game.perform(self.player, Action("donate", item))
+        self.assertEqual(game.gold, 50)
+        vault = next(b for b in game.bundles if b.name == "Vault Bundle")
+        self.assertEqual(vault.donated[item], 1)
+
     def test_win_when_bundles_and_goals_complete(self):
         game = self.game
         for bundle in game.bundles:
@@ -253,8 +353,8 @@ class TestBundlesAndEndings(unittest.TestCase):
             if goal.metric == "mine_depth":
                 game.mine_depth = goal.target
             elif goal.metric == "total_hearts":
-                game.villagers[0].hearts = 4
-                game.villagers[1].hearts = 4
+                for villager in game.villagers:
+                    villager.hearts = Villager.MAX_HEARTS
             elif goal.metric == "animals_owned":
                 game.animals = [data.ANIMALS["Chicken"]] * goal.target
             else:
@@ -275,10 +375,18 @@ class TestBundlesAndEndings(unittest.TestCase):
         game.end_round()
         self.assertIs(game.result, GameResult.LOSS_TIME)
 
-    def test_every_bundle_item_has_a_price(self):
-        for bundle in self.game.bundles:
+    def test_every_bundle_item_is_obtainable(self):
+        for bundle in data.make_bundles():
             for item in bundle.required:
-                self.assertIn(item, ITEM_PRICES)
+                if item in data.VAULT_ITEMS:
+                    continue  # gold donations have no sell price
+                self.assertIn(item, ITEM_PRICES, f"{item} has no price")
+
+    def test_bundle_fish_are_catchable_in_some_season(self):
+        for bundle in data.make_bundles():
+            for item in bundle.required:
+                if item in data.FISH:
+                    self.assertTrue(data.FISH[item].seasons)
 
 
 class _ForcedRollRandom:
@@ -295,13 +403,14 @@ class _ForcedRollRandom:
 
 
 class _ForcedChoiceRandom:
-    """Stub RNG whose choice() picks the item with the given name."""
+    """Stub RNG whose choice() picks the item with the given name (if present)."""
 
     def __init__(self, name):
         self.name = name
 
     def choice(self, seq):
-        return next(item for item in seq if getattr(item, "name", item) == self.name)
+        matches = [item for item in seq if getattr(item, "name", item) == self.name]
+        return matches[0] if matches else seq[0]
 
     def randint(self, a, b):
         return a

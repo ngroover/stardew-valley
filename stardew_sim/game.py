@@ -26,7 +26,8 @@ from .models import (
 ITEM_PRICES: dict[str, int] = {
     **{name: crop.sell_price for name, crop in data.CROPS.items()},
     **{name: fish.sell_price for name, fish in data.FISH.items()},
-    **{name: mineral.sell_price for name, mineral in data.MINERALS.items()},
+    **{name: loot.sell_price for name, loot in data.MINE_LOOT.items()},
+    **{name: loot.sell_price for name, loot in data.MONSTER_LOOT.items()},
     **{animal.product: animal.product_price for animal in data.ANIMALS.values()},
     **{f.name: f.sell_price for forage in data.FORAGE.values() for f in forage},
 }
@@ -73,9 +74,15 @@ class Game:
         self.plots: list[PlantedCrop] = []
         self.animals: list[AnimalType] = []
         self.villagers = [Villager(name) for name in data.VILLAGER_NAMES]
-        self.bundles: list[Bundle] = data.make_bundles(
-            data.BUNDLE_COPIES_BY_PLAYERS[len(self.players)]
+        # Like the board game, each playthrough deals a subset of bundle cards.
+        all_bundles = data.make_bundles()
+        dealt = set(
+            b.name
+            for b in self.rng.sample(
+                all_bundles, data.BUNDLES_DEALT_BY_PLAYERS[len(self.players)]
+            )
         )
+        self.bundles: list[Bundle] = [b for b in all_bundles if b.name in dealt]
         factor = data.GOAL_FACTOR_BY_PLAYERS[len(self.players)]
         self.goals: list[Goal] = [
             Goal(
@@ -127,6 +134,12 @@ class Game:
             return len(self.animals)
         return self.stats[metric]
 
+    def crops_in_season(self) -> list:
+        return [c for c in data.CROPS.values() if self.season in c.seasons]
+
+    def fish_in_season(self) -> list:
+        return [f for f in data.FISH.values() if self.season in f.seasons]
+
     def goal_met(self, goal: Goal) -> bool:
         return self.metric_value(goal.metric) >= goal.target
 
@@ -141,6 +154,10 @@ class Game:
         price = data.CROPS[crop_name].seed_cost
         return max(1, price // 2) if self._event_is("seed_sale") else price
 
+    def sell_price(self, item: str) -> int:
+        price = ITEM_PRICES[item]
+        return price + price // 2 if self._event_is("market") else price
+
     # ------------------------------------------------------------- round flow
 
     def start_round(self) -> str:
@@ -148,11 +165,18 @@ class Game:
             raise RuntimeError("game is over")
         self.round_in_season += 1
         self.animals_tended = False
-        self.event = self.rng.choice(data.EVENT_DECK)
+        deck = [e for e in data.EVENT_DECK if not e.seasons or self.season in e.seasons]
+        self.event = self.rng.choice(deck)
         message = f"Event: {self.event.name} — {self.event.description}"
         if self.event.effect == "rain":
             for plant in self.plots:
                 plant.watered = True
+        elif self.event.effect == "fairy":
+            growing = [p for p in self.plots if not p.ready]
+            if growing:
+                lucky = self.rng.choice(growing)
+                lucky.growth = lucky.crop.growth_rounds
+                message += f" (The fairy chose the {lucky.crop.name}.)"
         elif self.event.effect == "joja":
             self._advance_joja(1)
             if self.over:
@@ -183,8 +207,12 @@ class Game:
             self.result = GameResult.LOSS_TIME
             self._log(GameResult.LOSS_TIME.value)
             return
-        wilted = [p for p in self.plots if not p.ready]
-        self.plots = [p for p in self.plots if p.ready]
+        # Ready crops and multi-season crops (Corn, Wheat) survive the change.
+        def survives(p: PlantedCrop) -> bool:
+            return p.ready or self.season in p.crop.seasons
+
+        wilted = [p for p in self.plots if not survives(p)]
+        self.plots = [p for p in self.plots if survives(p)]
         if wilted:
             self._log(
                 f"The season changed to {self.season.value}: "
@@ -210,7 +238,7 @@ class Game:
 
     def available_actions(self, player: Player) -> list[Action]:
         actions: list[Action] = []
-        in_season = [c for c in data.CROPS.values() if c.season is self.season]
+        in_season = self.crops_in_season()
 
         # Farm
         for crop in in_season:
@@ -245,20 +273,40 @@ class Game:
                     )
                 )
 
-        # Beach
+        # Fishing (river, lake, ocean, and night waters)
         if not self._event_is("no_fishing"):
-            for fish in data.FISH.values():
+            for fish in self.fish_in_season():
                 actions.append(
                     Action(
                         "fish",
                         fish.name,
-                        label=f"Fish for {fish.name} (difficulty {fish.difficulty})",
+                        label=(
+                            f"Fish for {fish.name} "
+                            f"({fish.waters}, difficulty {fish.difficulty})"
+                        ),
                     )
                 )
 
-        # Mines
+        # Mines: dig for the loot unlocked at the next level down
         if not self._event_is("no_mining"):
-            actions.append(Action("mine", label=f"Mine (currently level {self.mine_depth})"))
+            for loot in data.MINE_LOOT.values():
+                if loot.min_depth <= self.mine_depth + 1:
+                    actions.append(
+                        Action(
+                            "mine",
+                            loot.name,
+                            label=f"Mine for {loot.name} (descend to level {self.mine_depth + 1})",
+                        )
+                    )
+            for loot in data.MONSTER_LOOT.values():
+                if loot.min_depth <= self.mine_depth and self.mine_depth >= 1:
+                    actions.append(
+                        Action(
+                            "hunt",
+                            loot.name,
+                            label=f"Hunt monsters for {loot.name} (level {self.mine_depth})",
+                        )
+                    )
 
         # Forest
         actions.append(Action("forage", label="Forage in the forest"))
@@ -293,9 +341,19 @@ class Game:
                     "sell",
                     item,
                     free=True,
-                    label=f"Sell {count}x {item} ({ITEM_PRICES[item]}g each, free)",
+                    label=f"Sell {count}x {item} ({self.sell_price(item)}g each, free)",
                 )
             )
+        for item, amount in data.VAULT_ITEMS.items():
+            if self.gold >= amount and self._bundle_needing(item) is not None:
+                actions.append(
+                    Action(
+                        "donate",
+                        item,
+                        free=True,
+                        label=f"Donate {amount}g to the Vault (free)",
+                    )
+                )
 
         actions.append(Action("pass", label="Pass (do nothing)"))
         return actions
@@ -330,7 +388,7 @@ class Game:
         crop_name = action.target
         player.location = Location.FARM
         crop = data.CROPS[crop_name]
-        if crop.season is not self.season:
+        if self.season not in crop.seasons:
             return f"can't plant {crop_name} in {self.season.value}."
         count = min(self.seeds[crop_name], self.free_plots)
         if count <= 0:
@@ -381,7 +439,7 @@ class Game:
         crop_name = action.target
         player.location = Location.GENERAL_STORE
         price = self.seed_price(crop_name)
-        if data.CROPS[crop_name].season is not self.season:
+        if self.season not in data.CROPS[crop_name].seasons:
             return f"can't buy {crop_name} seeds out of season."
         room = self.free_plots - self.seeds.total()
         wanted = action.count if action.count > 0 else max(room, 1)
@@ -408,23 +466,34 @@ class Game:
         if self._event_is("no_fishing"):
             return "can't fish during the storm."
         fish = data.FISH[fish_name]
-        roll = self._roll(player.fishing_bonus)
+        if self.season not in fish.seasons:
+            return f"can't catch {fish.name} in {self.season.value}."
+        bonus = player.fishing_bonus + (2 if self._event_is("ice_fishing") else 0)
+        roll = self._roll(bonus)
         if roll >= fish.difficulty:
             self.inventory[fish.name] += 1
             self.stats["fish_caught"] += 1
             return f"rolled {roll} and caught a {fish.name}!"
         return f"rolled {roll} — the {fish.name} got away."
 
+    def _mining_bonus(self, player: Player) -> int:
+        return player.mining_bonus + (2 if self._event_is("meteorite") else 0)
+
     def _do_mine(self, player: Player, action: Action) -> str:
         player.location = Location.MINES
         if self._event_is("no_mining"):
             return "can't mine — the tunnel has collapsed."
-        roll = self._roll(player.mining_bonus)
+        roll = self._roll(self._mining_bonus(player))
         if roll >= 4:
             self.mine_depth += 1
-            found = max(
-                (m for m in data.MINERALS.values() if m.min_depth <= self.mine_depth),
-                key=lambda m: m.min_depth,
+            unlocked = [
+                m for m in data.MINE_LOOT.values() if m.min_depth <= self.mine_depth
+            ]
+            target = data.MINE_LOOT.get(action.target)
+            found = (
+                target
+                if target is not None and target.min_depth <= self.mine_depth
+                else max(unlocked, key=lambda m: m.sell_price)
             )
             self.inventory[found.name] += 1
             self.stats["minerals_found"] += 1
@@ -434,9 +503,31 @@ class Game:
             return f"rolled {roll} and hauled out stone worth {data.STONE_PRICE}g."
         return f"rolled {roll} — a rockslide! Found nothing."
 
+    def _do_hunt(self, player: Player, action: Action) -> str:
+        player.location = Location.MINES
+        if self._event_is("no_mining"):
+            return "can't hunt — the tunnel has collapsed."
+        if self.mine_depth < 1:
+            return "must enter the mines before hunting monsters."
+        roll = self._roll(self._mining_bonus(player))
+        if roll >= 4:
+            unlocked = [
+                m for m in data.MONSTER_LOOT.values() if m.min_depth <= self.mine_depth
+            ]
+            target = data.MONSTER_LOOT.get(action.target)
+            found = (
+                target
+                if target is not None and target.min_depth <= self.mine_depth
+                else max(unlocked, key=lambda m: m.sell_price)
+            )
+            self.inventory[found.name] += 1
+            self.stats["monster_loot_found"] += 1
+            return f"rolled {roll} and claimed a {found.name} from the monsters!"
+        return f"rolled {roll} — the monsters drove them back empty-handed."
+
     def _do_forage(self, player: Player, action: Action) -> str:
         player.location = Location.FOREST
-        draws = 2 if player.profession is Profession.FORAGER else 1
+        draws = 3 if player.profession is Profession.FORAGER else 2
         found = [self.rng.choice(data.FORAGE[self.season]) for _ in range(draws)]
         for item in found:
             self.inventory[item.name] += 1
@@ -457,12 +548,18 @@ class Game:
 
     def _do_donate(self, player: Player, action: Action) -> str:
         item = action.target
-        if self.inventory[item] <= 0:
-            return f"has no {item} to donate."
         bundle = self._bundle_needing(item)
         if bundle is None:
             return f"the Community Center doesn't need {item}."
-        self.inventory[item] -= 1
+        if item in data.VAULT_ITEMS:  # the Vault takes gold, not goods
+            amount = data.VAULT_ITEMS[item]
+            if self.gold < amount:
+                return f"can't afford the {amount}g Vault donation."
+            self.gold -= amount
+        else:
+            if self.inventory[item] <= 0:
+                return f"has no {item} to donate."
+            self.inventory[item] -= 1
         bundle.donated[item] += 1
         note = " Bundle complete!" if bundle.complete else ""
         return f"donated {item} to the {bundle.name}.{note}"
@@ -473,7 +570,7 @@ class Game:
         if count <= 0:
             return f"has no {item} to sell."
         self.inventory[item] = 0
-        earnings = count * ITEM_PRICES[item]
+        earnings = count * self.sell_price(item)
         self._gain_gold(earnings)
         return f"sold {count}x {item} for {earnings}g."
 

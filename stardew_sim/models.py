@@ -38,7 +38,7 @@ class Profession(Enum):
 @dataclass(frozen=True)
 class CropType:
     name: str
-    season: Season
+    seasons: tuple[Season, ...]  # multi-season crops (Corn, Wheat) span two
     seed_cost: int
     growth_rounds: int
     sell_price: int
@@ -47,12 +47,16 @@ class CropType:
 @dataclass(frozen=True)
 class FishType:
     name: str
+    seasons: tuple[Season, ...]  # when this fish can be caught
+    waters: str  # river / lake / ocean / night — flavor and bundle grouping
     difficulty: int  # roll of d6 + bonuses must meet or beat this
     sell_price: int
 
 
 @dataclass(frozen=True)
-class MineralType:
+class MineLootType:
+    """Anything found in the mines: ores, minerals, gems, or monster drops."""
+
     name: str
     min_depth: int  # mine level required before this can be found
     sell_price: int
@@ -94,10 +98,12 @@ class Villager:
 
 @dataclass
 class Bundle:
-    """A Community Center bundle. `required` may list an item more than once
-    (bigger teams owe more donations)."""
+    """A Community Center bundle, belonging to one of the Center's rooms.
+
+    `required` may list an item more than once."""
 
     name: str
+    room: str
     required: tuple[str, ...]
     donated: Counter[str] = field(default_factory=Counter)
 
@@ -127,6 +133,7 @@ class EventCard:
     name: str
     description: str
     effect: str  # keyword handled by the game engine
+    seasons: tuple[Season, ...] = ()  # empty means any season
 
 
 @dataclass

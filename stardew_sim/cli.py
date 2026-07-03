@@ -23,15 +23,19 @@ def print_status(game: Game) -> None:
     print(DIVIDER)
 
     print("  Community Center bundles:")
+    room_shown = None
     for bundle in game.bundles:
+        if bundle.room != room_shown:
+            room_shown = bundle.room
+            print(f"    {room_shown}:")
         if bundle.complete:
-            print(f"    [DONE] {bundle.name}")
+            print(f"      [DONE] {bundle.name}")
         else:
             need = Counter(bundle.missing)
             listing = ", ".join(
                 f"{n}x {item}" if n > 1 else item for item, n in need.items()
             )
-            print(f"    [    ] {bundle.name}: needs {listing}")
+            print(f"      [    ] {bundle.name}: needs {listing}")
 
     print("  Grandpa's goals:")
     for goal in game.goals:

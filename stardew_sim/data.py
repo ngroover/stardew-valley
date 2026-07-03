@@ -1,4 +1,9 @@
-"""Game content: crops, fish, minerals, forage, animals, bundles, goals, events."""
+"""Game content: crops, fish, mine loot, forage, animals, bundles, goals, events.
+
+Item names, seasons, and bundle contents follow Stardew Valley; prices and
+growth times are adapted to the simulator's weekly rounds (the video game's
+regrowing crops and quality tiers don't map onto a board game economy).
+"""
 
 from __future__ import annotations
 
@@ -10,63 +15,124 @@ from .models import (
     FishType,
     ForageType,
     Goal,
-    MineralType,
+    MineLootType,
     Season,
 )
+
+SPRING, SUMMER, FALL, WINTER = Season
 
 CROPS: dict[str, CropType] = {
     crop.name: crop
     for crop in [
-        CropType("Parsnip", Season.SPRING, seed_cost=20, growth_rounds=1, sell_price=40),
-        CropType("Potato", Season.SPRING, seed_cost=50, growth_rounds=2, sell_price=100),
-        CropType("Cauliflower", Season.SPRING, seed_cost=80, growth_rounds=3, sell_price=200),
-        CropType("Wheat", Season.SUMMER, seed_cost=10, growth_rounds=1, sell_price=30),
-        CropType("Blueberry", Season.SUMMER, seed_cost=80, growth_rounds=2, sell_price=170),
-        CropType("Melon", Season.SUMMER, seed_cost=80, growth_rounds=3, sell_price=250),
-        CropType("Corn", Season.FALL, seed_cost=50, growth_rounds=2, sell_price=110),
-        CropType("Cranberry", Season.FALL, seed_cost=120, growth_rounds=2, sell_price=180),
-        CropType("Pumpkin", Season.FALL, seed_cost=100, growth_rounds=3, sell_price=320),
+        # name, seasons, seed cost, growth (weeks), sell price
+        CropType("Parsnip", (SPRING,), 20, 1, 35),
+        CropType("Garlic", (SPRING,), 40, 1, 60),
+        CropType("Green Bean", (SPRING,), 60, 2, 80),
+        CropType("Potato", (SPRING,), 50, 2, 100),
+        CropType("Kale", (SPRING,), 70, 2, 110),
+        CropType("Strawberry", (SPRING,), 100, 2, 120),
+        CropType("Cauliflower", (SPRING,), 80, 3, 175),
+        CropType("Wheat", (SUMMER, FALL), 10, 1, 25),
+        CropType("Hot Pepper", (SUMMER,), 40, 1, 45),
+        CropType("Tomato", (SUMMER,), 50, 2, 90),
+        CropType("Radish", (SUMMER,), 40, 2, 90),
+        CropType("Corn", (SUMMER, FALL), 75, 2, 125),
+        CropType("Blueberry", (SUMMER,), 80, 2, 150),
+        CropType("Melon", (SUMMER,), 80, 3, 250),
+        CropType("Bok Choy", (FALL,), 50, 1, 80),
+        CropType("Beet", (FALL,), 20, 1, 100),
+        CropType("Eggplant", (FALL,), 20, 2, 70),
+        CropType("Yam", (FALL,), 60, 2, 160),
+        CropType("Artichoke", (FALL,), 30, 2, 160),
+        CropType("Cranberries", (FALL,), 120, 2, 180),
+        CropType("Pumpkin", (FALL,), 100, 3, 320),
     ]
 }
 
 FISH: dict[str, FishType] = {
     fish.name: fish
     for fish in [
-        FishType("Anchovy", difficulty=3, sell_price=30),
-        FishType("Sardine", difficulty=3, sell_price=40),
-        FishType("Salmon", difficulty=5, sell_price=80),
-        FishType("Tuna", difficulty=5, sell_price=100),
-        FishType("Catfish", difficulty=6, sell_price=200),
-        FishType("Pufferfish", difficulty=7, sell_price=250),
+        # name, seasons, waters, difficulty (d6 roll to meet), sell price
+        FishType("Sunfish", (SPRING, SUMMER), "river", 3, 30),
+        FishType("Shad", (SPRING, SUMMER, FALL), "river", 5, 60),
+        FishType("Catfish", (SPRING, FALL), "river", 7, 200),
+        FishType("Tiger Trout", (FALL, WINTER), "river", 6, 150),
+        FishType("Salmon", (FALL,), "river", 5, 75),
+        FishType("Carp", (SPRING, SUMMER, FALL, WINTER), "lake", 3, 30),
+        FishType("Bullhead", (SPRING, SUMMER, FALL, WINTER), "lake", 4, 75),
+        FishType("Largemouth Bass", (SPRING, SUMMER, FALL, WINTER), "lake", 5, 100),
+        FishType("Sturgeon", (SUMMER, WINTER), "lake", 7, 200),
+        FishType("Perch", (WINTER,), "lake", 4, 55),
+        FishType("Anchovy", (SPRING, FALL), "ocean", 3, 30),
+        FishType("Sardine", (SPRING, FALL, WINTER), "ocean", 3, 40),
+        FishType("Red Snapper", (SUMMER, FALL), "ocean", 4, 50),
+        FishType("Tilapia", (SUMMER, FALL), "ocean", 4, 75),
+        FishType("Tuna", (SUMMER, WINTER), "ocean", 6, 100),
+        FishType("Albacore", (FALL, WINTER), "ocean", 5, 75),
+        FishType("Pufferfish", (SUMMER,), "ocean", 8, 200),
+        FishType("Bream", (SPRING, SUMMER, FALL, WINTER), "night", 4, 45),
+        FishType("Eel", (SPRING, FALL), "night", 6, 85),
+        FishType("Walleye", (FALL, WINTER), "night", 6, 105),
+        FishType("Squid", (WINTER,), "night", 6, 80),
     ]
 }
 
-MINERALS: dict[str, MineralType] = {
-    mineral.name: mineral
-    for mineral in [
-        MineralType("Quartz", min_depth=1, sell_price=25),
-        MineralType("Amethyst", min_depth=3, sell_price=60),
-        MineralType("Ruby", min_depth=5, sell_price=150),
-        MineralType("Diamond", min_depth=7, sell_price=300),
+# Ores, minerals, and gems, by the mine level where they first appear.
+MINE_LOOT: dict[str, MineLootType] = {
+    loot.name: loot
+    for loot in [
+        MineLootType("Copper Ore", 1, 15),
+        MineLootType("Quartz", 1, 25),
+        MineLootType("Earth Crystal", 2, 50),
+        MineLootType("Topaz", 2, 80),
+        MineLootType("Amethyst", 3, 100),
+        MineLootType("Iron Ore", 4, 30),
+        MineLootType("Frozen Tear", 5, 75),
+        MineLootType("Jade", 5, 200),
+        MineLootType("Aquamarine", 6, 180),
+        MineLootType("Gold Ore", 7, 60),
+        MineLootType("Fire Quartz", 8, 100),
+        MineLootType("Ruby", 8, 250),
+        MineLootType("Emerald", 9, 250),
+        MineLootType("Diamond", 10, 300),
+        MineLootType("Prismatic Shard", 12, 500),
+    ]
+}
+
+# Monster drops, gathered with the hunt action once the mines are entered.
+MONSTER_LOOT: dict[str, MineLootType] = {
+    loot.name: loot
+    for loot in [
+        MineLootType("Slime", 1, 5),
+        MineLootType("Bat Wing", 3, 30),
+        MineLootType("Solar Essence", 6, 40),
+        MineLootType("Void Essence", 8, 50),
     ]
 }
 
 FORAGE: dict[Season, tuple[ForageType, ...]] = {
-    Season.SPRING: (
-        ForageType("Leek", Season.SPRING, 30),
-        ForageType("Daffodil", Season.SPRING, 25),
+    SPRING: (
+        ForageType("Wild Horseradish", SPRING, 50),
+        ForageType("Daffodil", SPRING, 30),
+        ForageType("Leek", SPRING, 60),
+        ForageType("Dandelion", SPRING, 40),
     ),
-    Season.SUMMER: (
-        ForageType("Grape", Season.SUMMER, 60),
-        ForageType("Spice Berry", Season.SUMMER, 50),
+    SUMMER: (
+        ForageType("Grape", SUMMER, 80),
+        ForageType("Spice Berry", SUMMER, 80),
+        ForageType("Sweet Pea", SUMMER, 50),
     ),
-    Season.FALL: (
-        ForageType("Hazelnut", Season.FALL, 70),
-        ForageType("Blackberry", Season.FALL, 45),
+    FALL: (
+        ForageType("Common Mushroom", FALL, 40),
+        ForageType("Wild Plum", FALL, 80),
+        ForageType("Hazelnut", FALL, 90),
+        ForageType("Blackberry", FALL, 25),
     ),
-    Season.WINTER: (
-        ForageType("Winter Root", Season.WINTER, 70),
-        ForageType("Crystal Fruit", Season.WINTER, 100),
+    WINTER: (
+        ForageType("Winter Root", WINTER, 70),
+        ForageType("Crystal Fruit", WINTER, 150),
+        ForageType("Snow Yam", WINTER, 100),
+        ForageType("Crocus", WINTER, 60),
     ),
 }
 
@@ -74,77 +140,111 @@ ANIMALS: dict[str, AnimalType] = {
     animal.name: animal
     for animal in [
         AnimalType("Chicken", cost=200, product="Egg", product_price=50),
+        AnimalType("Duck", cost=300, product="Duck Egg", product_price=80),
         AnimalType("Cow", cost=400, product="Milk", product_price=100),
         AnimalType("Sheep", cost=400, product="Wool", product_price=120),
+        AnimalType("Goat", cost=500, product="Goat Milk", product_price=150),
+        AnimalType("Pig", cost=800, product="Truffle", product_price=300),
     ]
 }
 
-VILLAGER_NAMES = ("Lewis", "Robin", "Linus", "Abigail")
+VILLAGER_NAMES = (
+    "Abigail", "Alex", "Elliott", "Emily", "Haley", "Harvey",
+    "Leah", "Maru", "Penny", "Sam", "Sebastian", "Shane",
+    "Lewis", "Linus",
+)
 
 STONE_PRICE = 10  # consolation prize for a failed mining roll
 
+# The Vault asks for gold, not items.
+VAULT_TIERS = (400, 800, 1200)
+VAULT_ITEMS: dict[str, int] = {f"{amount}g Donation": amount for amount in VAULT_TIERS}
 
-def make_bundles(copies: dict[str, int] | None = None) -> list[Bundle]:
-    """Build the six bundles.
 
-    `copies` scales how many of each item a bundle owes: per-bundle-name
-    entries override the "all" entry (default 1 copy of everything).
-    """
-    copies = copies or {}
+def make_bundles() -> list[Bundle]:
+    """Every Community Center bundle; each game deals a subset of these."""
     contents = [
-        ("Spring Crops Bundle", ("Parsnip", "Potato", "Cauliflower")),
-        ("Summer Crops Bundle", ("Wheat", "Blueberry", "Melon")),
-        ("Fall Crops Bundle", ("Corn", "Cranberry", "Pumpkin")),
-        ("Fish Bundle", ("Sardine", "Salmon", "Tuna")),
-        ("Minerals Bundle", ("Quartz", "Amethyst", "Diamond")),
-        ("Animal Bundle", ("Egg", "Milk", "Wool")),
+        ("Crafts Room", "Spring Foraging Bundle",
+         ("Wild Horseradish", "Daffodil", "Leek", "Dandelion")),
+        ("Crafts Room", "Summer Foraging Bundle",
+         ("Grape", "Spice Berry", "Sweet Pea")),
+        ("Crafts Room", "Fall Foraging Bundle",
+         ("Common Mushroom", "Wild Plum", "Hazelnut", "Blackberry")),
+        ("Crafts Room", "Winter Foraging Bundle",
+         ("Winter Root", "Crystal Fruit", "Snow Yam", "Crocus")),
+        ("Pantry", "Spring Crops Bundle",
+         ("Parsnip", "Green Bean", "Cauliflower", "Potato")),
+        ("Pantry", "Summer Crops Bundle",
+         ("Tomato", "Hot Pepper", "Blueberry", "Melon")),
+        ("Pantry", "Fall Crops Bundle",
+         ("Corn", "Eggplant", "Pumpkin", "Yam")),
+        ("Pantry", "Animal Bundle",
+         ("Egg", "Duck Egg", "Milk", "Goat Milk", "Wool")),
+        ("Fish Tank", "River Fish Bundle",
+         ("Sunfish", "Catfish", "Shad", "Tiger Trout")),
+        ("Fish Tank", "Lake Fish Bundle",
+         ("Largemouth Bass", "Carp", "Bullhead", "Sturgeon")),
+        ("Fish Tank", "Ocean Fish Bundle",
+         ("Sardine", "Tuna", "Red Snapper", "Tilapia")),
+        ("Fish Tank", "Night Fishing Bundle",
+         ("Walleye", "Bream", "Eel")),
+        ("Boiler Room", "Blacksmith's Bundle",
+         ("Copper Ore", "Iron Ore", "Gold Ore")),
+        ("Boiler Room", "Geologist's Bundle",
+         ("Quartz", "Earth Crystal", "Frozen Tear", "Fire Quartz")),
+        ("Boiler Room", "Adventurer's Bundle",
+         ("Slime", "Bat Wing", "Solar Essence", "Void Essence")),
+        ("Vault", "Vault Bundle", tuple(VAULT_ITEMS)),
     ]
-    return [
-        Bundle(name, items * copies.get(name, copies.get("all", 1)))
-        for name, items in contents
-    ]
+    return [Bundle(name, room, items) for room, name, items in contents]
 
 
 # Descriptions are templates; {n} is filled with the (possibly scaled) target.
 GOAL_POOL: tuple[Goal, ...] = (
     Goal("gold_earned", 3000, "Earn {n}g over the course of the game"),
     Goal("crops_harvested", 10, "Harvest {n} crops"),
-    Goal("fish_caught", 5, "Catch {n} fish"),
-    Goal("mine_depth", 6, "Reach level {n} of the mines"),
-    Goal("total_hearts", 8, "Earn {n} hearts with the villagers"),
-    Goal("animals_owned", 3, "Own {n} farm animals"),
-    Goal("minerals_found", 5, "Find {n} minerals"),
-    Goal("forages_found", 6, "Forage {n} wild items"),
+    Goal("fish_caught", 6, "Catch {n} fish"),
+    Goal("mine_depth", 8, "Reach level {n} of the mines"),
+    Goal("total_hearts", 10, "Earn {n} hearts with the villagers"),
+    Goal("animals_owned", 4, "Own {n} farm animals"),
+    Goal("minerals_found", 6, "Find {n} ores, minerals, or gems"),
+    Goal("forages_found", 8, "Forage {n} wild items"),
+    Goal("monster_loot_found", 3, "Collect {n} monster trophies in the mines"),
 )
 
 # Difficulty scales with the number of farmers: a lone farmer works longer
-# days, while bigger teams owe larger bundles, chase more of Grandpa's
-# goals, and (with a full table) attract Joja's attention faster.
+# days, while bigger teams are dealt more bundle cards, chase more of
+# Grandpa's goals, and attract Joja's attention faster.
 ACTIONS_PER_TURN_BY_PLAYERS = {1: 4, 2: 2, 3: 2, 4: 2}
 GOALS_BY_PLAYERS = {1: 4, 2: 4, 3: 5, 4: 6}
-# Note: the Minerals Bundle can never ask for 3+ copies — Quartz is only
-# found on mine levels 1-2, so at most two can exist per game.
-BUNDLE_COPIES_BY_PLAYERS: dict[int, dict[str, int]] = {
-    1: {},
-    2: {},
-    3: {"all": 2},
-    4: {"all": 2, "Fish Bundle": 3, "Animal Bundle": 3},
-}
-FARM_PLOTS_BY_PLAYERS = {1: 6, 2: 6, 3: 9, 4: 8}
-FAST_JOJA_PLAYERS = 3  # with this many players or more, Joja advances extra on even rounds
-GOAL_FACTOR_BY_PLAYERS = {1: 1.0, 2: 1.0, 3: 1.0, 4: 2.0}
+BUNDLES_DEALT_BY_PLAYERS = {1: 4, 2: 5, 3: 11, 4: 13}
+FARM_PLOTS_BY_PLAYERS = {1: 6, 2: 6, 3: 8, 4: 8}
+FAST_JOJA_PLAYERS = 99  # disabled: big teams are dealt more bundles instead
+GOAL_FACTOR_BY_PLAYERS = {1: 0.75, 2: 0.75, 3: 1.25, 4: 1.5}
 
 EVENT_DECK: tuple[EventCard, ...] = (
-    EventCard("Rain", "Rain waters every planted crop.", "rain"),
+    # year-round weather and news
+    EventCard("Rain", "Rain waters every planted crop.", "rain", (SPRING, SUMMER, FALL)),
     EventCard("Sunny Day", "A calm, pleasant day. No effect.", "none"),
     EventCard("Perfect Weather", "Another beautiful day. No effect.", "none"),
     EventCard("Joja Sale", "JojaMart lures shoppers: the Joja track advances an extra step this round.", "joja"),
     EventCard("Storm", "A wild storm — no fishing this round.", "no_fishing"),
-    EventCard("Mine Collapse", "Falling rocks — no mining this round.", "no_mining"),
-    EventCard("Festival", "A town festival! Befriending grants an extra heart this round.", "festival"),
+    EventCard("Mine Collapse", "Falling rocks — no mining or hunting this round.", "no_mining"),
     EventCard("Lucky Day", "The spirits are happy: +1 to every die roll this round.", "luck"),
-    EventCard("Bountiful Harvest", "Harvest actions yield one bonus crop this round.", "bounty"),
     EventCard("Traveling Cart", "Bargain seeds! Seeds cost half price this round.", "seed_sale"),
+    EventCard("Meteorite", "A meteorite fell in the night: +2 to mining rolls this round.", "meteorite"),
+    EventCard("Crop Fairy", "A fairy visits the farm: one growing crop matures instantly.", "fairy",
+              (SPRING, SUMMER, FALL)),
+    # seasonal festivals
+    EventCard("Egg Festival", "Festival stalls sell seeds at half price this round.", "seed_sale", (SPRING,)),
+    EventCard("Flower Dance", "Dance together: befriending grants an extra heart this round.", "festival", (SPRING,)),
+    EventCard("Luau", "The whole town shares soup: befriending grants an extra heart this round.", "festival", (SUMMER,)),
+    EventCard("Moonlight Jellies", "A dazzling night at the docks: +1 to every die roll this round.", "luck", (SUMMER,)),
+    EventCard("Stardew Valley Fair", "Fair prizes! Harvest actions yield one bonus crop this round.", "bounty", (FALL,)),
+    EventCard("Spirit's Eve", "A spooky maze raises spirits: +1 to every die roll this round.", "luck", (FALL,)),
+    EventCard("Festival of Ice", "Ice-fishing contest: +2 to fishing rolls this round.", "ice_fishing", (WINTER,)),
+    EventCard("Night Market", "Merchant boats pay a premium: sales earn 50% more this round.", "market", (WINTER,)),
+    EventCard("Feast of the Winter Star", "Secret gifts: befriending grants an extra heart this round.", "festival", (WINTER,)),
 )
 
 SEASONS_PER_GAME = 4
